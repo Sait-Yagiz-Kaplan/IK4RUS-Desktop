@@ -1,0 +1,468 @@
+<Window x:Class="IK4RUS.Desktop.Shell.Workspaces.WorkspacesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="IK4RUS Workspaces"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="860"
+        Height="580"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid Margin="10">
+        <!-- Zero-GPU-offscreen-texture layered elevation shadow -->
+        <Border CornerRadius="19" Background="#16000000" Margin="-6,3,-6,-8" IsHitTestVisible="False" />
+        <Border CornerRadius="17" Background="#2A000000" Margin="-3,1,-3,-4" IsHitTestVisible="False" />
+        <Border x:Name="WorkspacesRoot"
+                Background="{DynamicResource SmokedSurfaceBrush}"
+                BorderBrush="{DynamicResource SpecularBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                ClipToBounds="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Top Specular Sheen -->
+                <Border Grid.Row="0" Height="1" VerticalAlignment="Top" Margin="24,0" Background="{DynamicResource TopSheenBrush}" Opacity="0.6" IsHitTestVisible="False" />
+
+                <!-- Header -->
+                <Grid Grid.Row="0" Margin="18,14,14,10" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" Margin="0,0,8,0">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconWorkspace}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="IK4RUS Workspaces"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="MonitorSummaryBadge"
+                                   Text="3 Monitör"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,1,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnCaptureCurrent"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="Mevcut Masaüstü Düzenini Kaydet"
+                                FontSize="11"
+                                Padding="10,5"
+                                Margin="0,0,6,0"
+                                Click="BtnCaptureCurrent_Click" />
+                        <Button x:Name="BtnActivateWorkspace"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Content="Workspace'i Etkinleştir"
+                                FontSize="11.5"
+                                Padding="12,5"
+                                Margin="0,0,6,0"
+                                Click="BtnActivateWorkspace_Click" />
+                        <Button Style="{StaticResource GhostButtonStyle}"
+                                Width="26" Height="26" Padding="0"
+                                Click="BtnClose_Click">
+                            <Viewbox Width="10" Height="10">
+                                <Canvas Width="16" Height="16">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" />
+                                </Canvas>
+                            </Viewbox>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Body: Sidebar Workspace List + Visual Multi-Monitor Mapper -->
+                <Grid Grid.Row="1" Margin="14,0,14,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Sidebar: Saved Workspaces & Templates -->
+                    <Border Grid.Column="0"
+                            CornerRadius="12"
+                            Background="{DynamicResource RecessedBrush}"
+                            BorderBrush="{DynamicResource HairlineFaintBrush}"
+                            BorderThickness="1"
+                            Padding="8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <ListBox x:Name="WorkspaceList"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     SelectionChanged="WorkspaceList_SelectionChanged">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0,2" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="WsCard"
+                                                            CornerRadius="9"
+                                                            Padding="10,8"
+                                                            Background="Transparent"
+                                                            BorderBrush="Transparent"
+                                                            BorderThickness="1">
+                                                        <ContentPresenter />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="WsCard" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="WsCard" Property="Background" Value="{DynamicResource AccentWashBrush}" />
+                                                            <Setter TargetName="WsCard" Property="BorderBrush" Value="{DynamicResource AccentRimBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}"
+                                                       FontFamily="{DynamicResource FontPrimary}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Description}"
+                                                       FontFamily="{DynamicResource FontPrimary}"
+                                                       FontSize="10"
+                                                       Foreground="{DynamicResource InactiveBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Grid Grid.Row="1" Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnNewWorkspace"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="+ Yeni"
+                                        FontSize="11"
+                                        Padding="8,5"
+                                        Click="BtnNewWorkspace_Click" />
+                                <Button x:Name="BtnDeleteWorkspace"
+                                        Grid.Column="1"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="Sil"
+                                        FontSize="11"
+                                        Padding="8,5"
+                                        Margin="4,0,0,0"
+                                        Click="BtnDeleteWorkspace_Click" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right Content: Miniature 3-Monitor Visual Representation + Draggable App Cards -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="175" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Miniature 3-Monitor Visual Stage (Drop Targets) -->
+                        <Border Grid.Row="0"
+                                CornerRadius="12"
+                                Background="{DynamicResource RecessedBrush}"
+                                BorderBrush="{DynamicResource HairlineFaintBrush}"
+                                BorderThickness="1"
+                                Padding="12,10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="MonitorStageCaption"
+                                           Text="Uygulama kartlarını sürükleyerek monitörlere atayın"
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource InactiveBrush}"
+                                           Margin="0,0,0,8" />
+
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="1.15*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left Monitor Mini-Frame -->
+                                    <Border x:Name="SlotLeft"
+                                            Grid.Column="0"
+                                            Tag="Left"
+                                            AllowDrop="True"
+                                            DragOver="MonitorSlot_DragOver"
+                                            Drop="MonitorSlot_Drop"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource ElevatedBrush}"
+                                            BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                            BorderThickness="1"
+                                            Padding="8">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel>
+                                                <TextBlock x:Name="LeftMonitorTitle" Text="SOL MONİTÖR" FontFamily="{StaticResource FontMono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                <TextBlock x:Name="LeftMonitorMeta" Text="ViewSonic VX2458" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource InactiveBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <ItemsControl x:Name="LeftMonitorItems" Grid.Row="1" Margin="0,6,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="5" Padding="5,2" Margin="0,1.5" Background="{DynamicResource AccentWashBrush}" BorderBrush="{DynamicResource AccentRimBrush}" BorderThickness="1">
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Center Monitor Mini-Frame -->
+                                    <Border x:Name="SlotCenter"
+                                            Grid.Column="2"
+                                            Tag="Center"
+                                            AllowDrop="True"
+                                            DragOver="MonitorSlot_DragOver"
+                                            Drop="MonitorSlot_Drop"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource ElevatedBrush}"
+                                            BorderBrush="{DynamicResource AccentRimBrush}"
+                                            BorderThickness="1"
+                                            Padding="8">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel>
+                                                <TextBlock x:Name="CenterMonitorTitle" Text="ORTA MONİTÖR" FontFamily="{StaticResource FontMono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                <TextBlock x:Name="CenterMonitorMeta" Text="Dell E2720HS" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource InactiveBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <ItemsControl x:Name="CenterMonitorItems" Grid.Row="1" Margin="0,6,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="5" Padding="5,2" Margin="0,1.5" Background="{DynamicResource AccentWashBrush}" BorderBrush="{DynamicResource AccentRimBrush}" BorderThickness="1">
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Right Monitor Mini-Frame -->
+                                    <Border x:Name="SlotRight"
+                                            Grid.Column="4"
+                                            Tag="Right"
+                                            AllowDrop="True"
+                                            DragOver="MonitorSlot_DragOver"
+                                            Drop="MonitorSlot_Drop"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource ElevatedBrush}"
+                                            BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                            BorderThickness="1"
+                                            Padding="8">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel>
+                                                <TextBlock x:Name="RightMonitorTitle" Text="SAĞ MONİTÖR" FontFamily="{StaticResource FontMono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                <TextBlock x:Name="RightMonitorMeta" Text="Samsung S24D360" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource InactiveBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <ItemsControl x:Name="RightMonitorItems" Grid.Row="1" Margin="0,6,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="5" Padding="5,2" Margin="0,1.5" Background="{DynamicResource AccentWashBrush}" BorderBrush="{DynamicResource AccentRimBrush}" BorderThickness="1">
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource FontPrimary}" FontSize="10" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Quick Add Bar -->
+                        <Grid Grid.Row="1" Margin="0,10,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="AddNameBox"
+                                     Background="{DynamicResource RecessedBrush}"
+                                     BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                     BorderThickness="1"
+                                     Foreground="{DynamicResource TextBrush}"
+                                     FontFamily="{DynamicResource FontPrimary}"
+                                     FontSize="11.5"
+                                     Padding="8,5"
+                                     Margin="0,0,6,0"
+                                     ToolTip="Öğe adı (ör. VS Code)" />
+                            <TextBox x:Name="AddTargetBox"
+                                     Grid.Column="1"
+                                     Background="{DynamicResource RecessedBrush}"
+                                     BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                     BorderThickness="1"
+                                     Foreground="{DynamicResource TextBrush}"
+                                     FontFamily="{StaticResource FontMono}"
+                                     FontSize="11"
+                                     Padding="8,5"
+                                     Margin="0,0,6,0"
+                                     ToolTip="Uygulama (.exe), klasör yolu veya https:// URL" />
+                            <ComboBox x:Name="AddSlotCombo"
+                                      Grid.Column="2"
+                                      Style="{StaticResource SurfaceComboBoxStyle}"
+                                      Width="94"
+                                      Margin="0,0,6,0"
+                                      SelectedIndex="1">
+                                <ComboBoxItem Content="Left" />
+                                <ComboBoxItem Content="Center" />
+                                <ComboBoxItem Content="Right" />
+                            </ComboBox>
+                            <Button Grid.Column="3"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="+ Ekle"
+                                    FontSize="11"
+                                    Padding="10,5"
+                                    Click="BtnAddItem_Click" />
+                        </Grid>
+
+                        <!-- Draggable App/Folder/URL Cards -->
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="WorkspaceItemsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="10"
+                                                Padding="10,7"
+                                                Margin="0,2.5"
+                                                Background="{DynamicResource ElevatedBrush}"
+                                                BorderBrush="{DynamicResource HairlineFaintBrush}"
+                                                BorderThickness="1"
+                                                Cursor="Hand"
+                                                PreviewMouseLeftButtonDown="AppCard_MouseDown"
+                                                PreviewMouseMove="AppCard_MouseMove">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border Grid.Column="0" CornerRadius="5" Padding="6,2" Margin="0,0,8,0" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding KindTag}" FontFamily="{StaticResource FontMono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource FontPrimary}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Target}" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="{DynamicResource InactiveBrush}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource GhostButtonStyle}" Content="L" FontFamily="{StaticResource FontMono}" FontSize="10" Width="22" Height="22" Padding="0" Tag="{Binding}" ToolTip="Sol Monitör" Click="BtnAssignLeft_Click" />
+                                                    <Button Style="{StaticResource GhostButtonStyle}" Content="C" FontFamily="{StaticResource FontMono}" FontSize="10" Width="22" Height="22" Padding="0" Tag="{Binding}" ToolTip="Orta Monitör" Click="BtnAssignCenter_Click" />
+                                                    <Button Style="{StaticResource GhostButtonStyle}" Content="R" FontFamily="{StaticResource FontMono}" FontSize="10" Width="22" Height="22" Padding="0" Tag="{Binding}" ToolTip="Sağ Monitör" Click="BtnAssignRight_Click" />
+                                                    <Button Style="{StaticResource GhostButtonStyle}" Width="24" Height="22" Padding="0" Margin="4,0,0,0" Tag="{Binding}" ToolTip="Kaldır" Click="BtnRemoveItem_Click">
+                                                        <Viewbox Width="9" Height="9">
+                                                            <Canvas Width="16" Height="16">
+                                                                <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource InactiveBrush}" StrokeThickness="1.5" />
+                                                            </Canvas>
+                                                        </Viewbox>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <!-- Activation Warning Banner -->
+                        <Border x:Name="WarningBanner"
+                                Grid.Row="3"
+                                Visibility="Collapsed"
+                                CornerRadius="8"
+                                Padding="10,6"
+                                Margin="0,6,0,0"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource WarningBrush}"
+                                BorderThickness="1">
+                            <TextBlock x:Name="WarningBannerText"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- Footer -->
+                <Border Grid.Row="2"
+                        BorderBrush="{DynamicResource HairlineFaintBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="16,8">
+                    <Grid>
+                        <TextBlock Text="Açık uygulamalar tekrar kullanılır · mevcut pencereler kapatılmaz · DPI ve eksik monitör fallback destekli"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="Alt+Shift+W"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="9.5"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

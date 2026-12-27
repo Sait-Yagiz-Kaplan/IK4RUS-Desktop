@@ -1,0 +1,1178 @@
+<Window x:Class="IK4RUS.Desktop.Shell.DynamicCore.DynamicCoreWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:IK4RUS.Desktop.DesignSystem.Controls"
+        xmlns:launcher="clr-namespace:IK4RUS.Desktop.Launcher"
+        Title="IK4RUS Dynamic Core"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        Width="252"
+        Height="76"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        Deactivated="Window_Deactivated"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- Compact Favorite App Button inside Expanded Core -->
+        <DataTemplate x:Key="CoreFavoriteTemplate" DataType="{x:Type launcher:LaunchItem}">
+            <Border x:Name="FavSlot"
+                    Width="68"
+                    Padding="2,6"
+                    CornerRadius="10"
+                    Background="Transparent"
+                    Cursor="Hand"
+                    Margin="1.5,0"
+                    ToolTip="{Binding Title}"
+                    MouseLeftButtonUp="CoreFavorite_Click">
+                <StackPanel HorizontalAlignment="Center">
+                    <Grid Width="34" Height="34" HorizontalAlignment="Center">
+                        <Image Source="{Binding AppIcon}"
+                               Width="32" Height="32"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Visibility="{Binding HasAppIcon, Converter={StaticResource BoolToVis}}" />
+                        <Border Width="32" Height="32"
+                                CornerRadius="8"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource HairlineFaintBrush}"
+                                BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasAppIcon}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Viewbox Width="14" Height="14">
+                                <Canvas Width="16" Height="16">
+                                    <Path Data="{StaticResource IconApp}"
+                                          Stroke="{DynamicResource SecondaryBrush}"
+                                          StrokeThickness="1.35" />
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding ShortCaption}"
+                               FontFamily="{DynamicResource FontPrimary}"
+                               FontSize="10"
+                               Foreground="{DynamicResource SecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center"
+                               MaxWidth="64"
+                               Margin="0,5,0,0" />
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="FavSlot" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="FavSlot" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <!-- Single Physical Morphing Capsule anchored cleanly at Top=12 DIP (configurable offset) -->
+    <Grid x:Name="RootCanvas" Background="Transparent">
+        <Grid x:Name="CoreCapsuleHost"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,12,0,0">
+
+            <!-- Soft zero-GPU-offscreen-texture layered elevation shadow -->
+            <Border CornerRadius="{Binding CornerRadius, ElementName=CoreCapsule}"
+                    Width="{Binding ActualWidth, ElementName=CoreCapsule}"
+                    Height="{Binding ActualHeight, ElementName=CoreCapsule}"
+                    Background="#16000000"
+                    Margin="-10,4,-10,-14"
+                    IsHitTestVisible="False" />
+            <Border CornerRadius="{Binding CornerRadius, ElementName=CoreCapsule}"
+                    Width="{Binding ActualWidth, ElementName=CoreCapsule}"
+                    Height="{Binding ActualHeight, ElementName=CoreCapsule}"
+                    Background="#26000000"
+                    Margin="-5,2,-5,-8"
+                    IsHitTestVisible="False" />
+            <Border CornerRadius="{Binding CornerRadius, ElementName=CoreCapsule}"
+                    Width="{Binding ActualWidth, ElementName=CoreCapsule}"
+                    Height="{Binding ActualHeight, ElementName=CoreCapsule}"
+                    Background="#36000000"
+                    Margin="-2,1,-2,-3"
+                    IsHitTestVisible="False" />
+
+            <Border x:Name="CoreCapsule"
+                    Width="192"
+                    Height="36"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    CornerRadius="15"
+                    Background="{DynamicResource CoreCapsuleBrush}"
+                    BorderBrush="{DynamicResource SpecularBorderBrush}"
+                    BorderThickness="1"
+                    ClipToBounds="True"
+                    AllowDrop="True"
+                    Cursor="Hand"
+                    DragEnter="CoreCapsule_DragEnter"
+                    DragOver="CoreCapsule_DragOver"
+                    DragLeave="CoreCapsule_DragLeave"
+                    Drop="CoreCapsule_Drop"
+                    MouseEnter="CoreCapsule_MouseEnter"
+                    MouseLeave="CoreCapsule_MouseLeave"
+                    MouseLeftButtonUp="CoreCapsule_MouseLeftButtonUp"
+                    MouseRightButtonUp="CoreCapsule_MouseRightButtonUp"
+                    PreviewMouseWheel="CoreCapsule_PreviewMouseWheel"
+                    MouseDown="CoreCapsule_MouseDown">
+
+                <Border.ContextMenu>
+                    <ContextMenu x:Name="CoreContextMenu" Style="{StaticResource SmokedContextMenuStyle}">
+                        <MenuItem x:Name="MenuCmdItem" Style="{StaticResource SmokedMenuItemStyle}" Header="Command Space" Click="MenuOpenCommandSpace_Click" />
+                        <MenuItem x:Name="MenuCcItem" Style="{StaticResource SmokedMenuItemStyle}" Header="Denetim Merkezi" Click="MenuControlCenter_Click" />
+                        <MenuItem x:Name="MenuNextMonItem" Style="{StaticResource SmokedMenuItemStyle}" Header="Monitör Değiştir" Click="MenuNextMonitor_Click" />
+                        <MenuItem x:Name="MenuSettingsItem" Style="{StaticResource SmokedMenuItemStyle}" Header="Ayarlar" Click="MenuSettings_Click" />
+                        <MenuItem x:Name="MenuHideItem" Style="{StaticResource SmokedMenuItemStyle}" Header="Dynamic Core'u Gizle" Click="MenuHideCore_Click" />
+                        <MenuItem x:Name="MenuExitItem" Style="{StaticResource SmokedMenuItemStyle}" Header="IK4RUS'tan Çık" Click="MenuExit_Click" />
+                    </ContextMenu>
+                </Border.ContextMenu>
+
+                <Grid x:Name="CapsuleClipHost">
+                    <!-- Subtle Top Specular Material Light Line -->
+                    <Border x:Name="TopSpecularSheen"
+                            Height="1"
+                            VerticalAlignment="Top"
+                            Margin="18,0,18,0"
+                            Background="{DynamicResource TopSheenBrush}"
+                            Opacity="0.6"
+                            IsHitTestVisible="False" />
+
+                    <!-- Subtle Tactile Inner Bottom Shadow Edge -->
+                    <Border Height="1"
+                            VerticalAlignment="Bottom"
+                            Margin="18,0,18,0"
+                            Background="#3C000000"
+                            IsHitTestVisible="False" />
+
+                    <!-- Accent / Album Ambient Top Sheen (Notification, ControlCenter, or subtle album color) -->
+                    <Border x:Name="AccentSpecularSheen"
+                            Height="1.5"
+                            VerticalAlignment="Top"
+                            Margin="20,0,20,0"
+                            Background="{DynamicResource NotifSheenBrush}"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
+
+                    <!-- 1. IDLE LAYER (192 x 36 Classic / 136 x 32 Minimal / 364 x 38 Extended): Logo Left, Clock/Extended Strip Center, Tiny Affordance Right -->
+                    <Grid x:Name="RestingLayer" Margin="14,0,14,0" Opacity="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Width="13" Height="13" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource IconIcarusMark}" Fill="{DynamicResource TextBrush}" />
+                            </Canvas>
+                        </Viewbox>
+
+                        <StackPanel x:Name="RestingClockHost" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="RestingDateBadge"
+                                       Text=""
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,7,0"
+                                       Visibility="Collapsed" />
+                            <controls:DotMatrixDisplay x:Name="RestingClockMatrix"
+                                                       Text="14:55"
+                                                       DotSize="1.75"
+                                                       DotSpacing="1.0"
+                                                       CharSpacing="3.4"
+                                                       LitBrush="{DynamicResource TextBrush}"
+                                                       ColonBrush="{DynamicResource MutedAccentBrush}"
+                                                       UnlitBrush="{DynamicResource DividerBrush}"
+                                                       RoundDots="True"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="RestingSecondsBadge"
+                                       Text=":00"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="4,1,0,0"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="RestingExtendedStripText"
+                                   Grid.Column="1"
+                                   Text=""
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,8,0"
+                                   Visibility="Collapsed" />
+
+                        <Border x:Name="RestingContextPill"
+                                Grid.Column="2"
+                                CornerRadius="8"
+                                Padding="6,2,5,2"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource AccentWashBrush}"
+                                BorderBrush="{DynamicResource AccentRimBrush}"
+                                BorderThickness="1"
+                                Visibility="Collapsed"
+                                MouseLeftButtonUp="RestingContextPill_MouseLeftButtonUp">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="RestingContextPillDot"
+                                         Width="6.5"
+                                         Height="6.5"
+                                         Fill="#FF4C4C"
+                                         Margin="0,0,5,0"
+                                         VerticalAlignment="Center"
+                                         Visibility="Collapsed" />
+                                <TextBlock x:Name="RestingContextPillText"
+                                           Text=""
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           MaxWidth="124"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="CoreRecPauseBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="⏸"
+                                        FontSize="8.5"
+                                        Padding="4,0"
+                                        Height="16"
+                                        Margin="4,0,0,0"
+                                        Visibility="Collapsed"
+                                        Click="CoreRecPauseBtn_Click" />
+                                <Button x:Name="CoreRecStopBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="■"
+                                        FontSize="8.5"
+                                        Foreground="#FF6E6E"
+                                        Padding="4,0"
+                                        Height="16"
+                                        Margin="2,0,0,0"
+                                        Visibility="Collapsed"
+                                        Click="CoreRecStopBtn_Click" />
+                                <Button x:Name="CoreReplaySaveBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="↺"
+                                        FontSize="9.5"
+                                        Foreground="{DynamicResource AccentBrush}"
+                                        Padding="4,0"
+                                        Height="16"
+                                        Margin="4,0,0,0"
+                                        Visibility="Collapsed"
+                                        Click="CoreReplaySaveBtn_Click" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel x:Name="RestingTrailingDots" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72">
+                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" Margin="0,0,2.5,0" />
+                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" Margin="0,0,2.5,0" />
+                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 2. HOVER LAYER (316 x 38): Logo + Clock + Date + Quiet Quick Triggers (Cmd, ControlCenter, Settings) -->
+                    <Grid x:Name="HoverLayer" Margin="14,0,10,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,11,0">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource IconIcarusMark}" Fill="{DynamicResource AccentBrush}" />
+                            </Canvas>
+                        </Viewbox>
+
+                        <controls:DotMatrixDisplay x:Name="HoverClockMatrix"
+                                                   Grid.Column="1"
+                                                   Text="14:55"
+                                                   DotSize="1.75"
+                                                   DotSpacing="1.0"
+                                                   CharSpacing="3.4"
+                                                   LitBrush="{DynamicResource TextBrush}"
+                                                   ColonBrush="{DynamicResource AccentBrush}"
+                                                   UnlitBrush="{DynamicResource DotMatrixUnlitBrush}"
+                                                   RoundDots="True"
+                                                   VerticalAlignment="Center" />
+
+                        <TextBlock x:Name="HoverDateText"
+                                   Grid.Column="2"
+                                   Text="22 Ara, Sal"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="11,0,6,0"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="HoverCmdButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="26" Height="26"
+                                    Padding="0"
+                                    Margin="0,0,2,0"
+                                    Click="HoverCmdButton_Click"
+                                    ToolTip="Command Space">
+                                <Viewbox Width="13" Height="13">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconSearch}"
+                                              Stroke="{DynamicResource TextBrush}"
+                                              StrokeThickness="1.45"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <Button x:Name="HoverCcButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="26" Height="26"
+                                    Padding="0"
+                                    Margin="0,0,2,0"
+                                    Click="HoverCcButton_Click"
+                                    ToolTip="Denetim Merkezi">
+                                <Viewbox Width="13" Height="13">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconControlCenter}"
+                                              Stroke="{DynamicResource AccentBrush}"
+                                              StrokeThickness="1.4"
+                                              StrokeStartLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <Button x:Name="HoverSettingsButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="26" Height="26"
+                                    Padding="0"
+                                    Click="HoverSettingsButton_Click"
+                                    ToolTip="Ayarlar">
+                                <Viewbox Width="13" Height="13">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconSettings}"
+                                              Stroke="{DynamicResource SecondaryBrush}"
+                                              StrokeThickness="1.4"
+                                              StrokeStartLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 3. MUSIC COMPACT LAYER (280-360 x 40-46): Tiny Art + Title + Optional Clock + Real Visualizer -->
+                    <Grid x:Name="MusicCompactLayer" Margin="10,0,12,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Tiny Rounded Album Art (26x26) -->
+                        <Border Grid.Column="0"
+                                Width="26" Height="26"
+                                CornerRadius="7"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                BorderThickness="1"
+                                ClipToBounds="True"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0">
+                            <Grid>
+                                <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                                <Image x:Name="MusicCompactArtBack"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip>
+                                        <RectangleGeometry RadiusX="6" RadiusY="6" Rect="0,0,24,24" />
+                                    </Image.Clip>
+                                </Image>
+                                <Image x:Name="MusicCompactArtImage"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip>
+                                        <RectangleGeometry RadiusX="6" RadiusY="6" Rect="0,0,24,24" />
+                                    </Image.Clip>
+                                </Image>
+                            </Grid>
+                        </Border>
+
+                        <!-- Song Title + Optional Current Lyric Line (calm ellipsis, zero rapid marquee) -->
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <TextBlock x:Name="MusicCompactTitleText"
+                                       Text="Parça"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="MusicCompactLyricText"
+                                       Text=""
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="9.5"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <!-- Optional Quiet Clock -->
+                        <TextBlock x:Name="MusicCompactClockText"
+                                   Grid.Column="2"
+                                   Text="14:55"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0"
+                                   Visibility="Collapsed" />
+
+                        <!-- Real Audio Visualizer (6-10 compact bands) -->
+                        <controls:AudioVisualizerControl x:Name="CompactVisualizer"
+                                                         Grid.Column="3"
+                                                         Width="46"
+                                                         Height="18"
+                                                         IsCompact="True"
+                                                         BandCount="8"
+                                                         Mode="Bars"
+                                                         AccentBrush="{DynamicResource VisualizerBrush}"
+                                                         DimBrush="{DynamicResource HairlineBrush}"
+                                                         VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- 4. MUSIC HOVER LAYER (392 x 48): Art + Song/Artist + Inline Prev / Play-Pause / Next -->
+                    <Grid x:Name="MusicHoverLayer" Margin="10,0,10,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Width="32" Height="32"
+                                CornerRadius="8"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                BorderThickness="1"
+                                ClipToBounds="True"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0">
+                            <Grid>
+                                <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                                <Image x:Name="MusicHoverArtBack"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip>
+                                        <RectangleGeometry RadiusX="7" RadiusY="7" Rect="0,0,30,30" />
+                                    </Image.Clip>
+                                </Image>
+                                <Image x:Name="MusicHoverArtImage"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip>
+                                        <RectangleGeometry RadiusX="7" RadiusY="7" Rect="0,0,30,30" />
+                                    </Image.Clip>
+                                </Image>
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock x:Name="MusicHoverTitleText"
+                                       Text="Parça"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="MusicHoverArtistText"
+                                       Text="Sanatçı"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,1,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="MusicHoverPrevBtn"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,2,0"
+                                    Click="MediaPrev_Click">
+                                <Viewbox Width="12" Height="12">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconPrev}" Fill="{DynamicResource SecondaryBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <Button x:Name="MusicHoverPlayBtn"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="30" Height="30" Padding="0" Margin="0,0,2,0"
+                                    Click="MediaPlayPause_Click">
+                                <Viewbox Width="13" Height="13">
+                                    <Canvas Width="16" Height="16">
+                                        <Path x:Name="MusicHoverPlayIcon" Data="{StaticResource IconPause}" Fill="{DynamicResource AccentBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <Button x:Name="MusicHoverNextBtn"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Width="28" Height="28" Padding="0"
+                                    Click="MediaNext_Click">
+                                <Viewbox Width="12" Height="12">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconNext}" Fill="{DynamicResource SecondaryBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 5. MUSIC EXPANDED LAYER (440-520 DIP): Large 92x92 Crossfading Art, Song/Artist, Source Chooser, Visualizer, Progress, Controls, Volume -->
+                    <Grid x:Name="MusicExpandedLayer" Margin="20,16,20,16" Visibility="Collapsed" Opacity="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Row 0: Album Art (92x92 with Crossfade & Subtle Ambient Halo) + Track Info + Source Pill + Control Center / Collapse -->
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Subtle album ambient tint wash strictly behind art (preserves dark text contrast) -->
+                            <Border x:Name="MusicArtAmbientGlow"
+                                    Grid.Column="0"
+                                    Width="104" Height="104"
+                                    CornerRadius="18"
+                                    Margin="-6,-6,10,-6"
+                                    Opacity="0.22"
+                                    IsHitTestVisible="False" />
+
+                            <Border Grid.Column="0"
+                                    Width="92" Height="92"
+                                    CornerRadius="13"
+                                    Background="{DynamicResource ElevatedBrush}"
+                                    BorderBrush="{DynamicResource SpecularBorderBrush}"
+                                    BorderThickness="1"
+                                    ClipToBounds="True"
+                                    Margin="0,0,16,0">
+                                <Grid>
+                                    <Viewbox Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.7">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <Image x:Name="MusicExpandedArtBack" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Clip>
+                                            <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,90,90" />
+                                        </Image.Clip>
+                                    </Image>
+                                    <Image x:Name="MusicExpandedArtFront" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Clip>
+                                            <RectangleGeometry RadiusX="12" RadiusY="12" Rect="0,0,90,90" />
+                                        </Image.Clip>
+                                    </Image>
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <!-- Active Source Pill + Real Pin/Unpin Toggle -->
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button x:Name="MusicSourceButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="7,2.5"
+                                            Background="{DynamicResource SubtleTileSurfaceBrush}"
+                                            Click="MediaSwitchSource_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse x:Name="MusicSourceLiveDot" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="MusicExpandedSourceText"
+                                                       Text="YouTube Music"
+                                                       FontFamily="{DynamicResource FontPrimary}"
+                                                       FontSize="10.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource SecondaryBrush}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="MusicPinSourceButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="6,2"
+                                            Margin="4,0,0,0"
+                                            Background="{DynamicResource SubtleTileSurfaceBrush}"
+                                            Click="MediaPinSource_Click"
+                                            ToolTip="Aktif medya kaynağını sabitle / sabitlemeyi kaldır">
+                                        <TextBlock x:Name="MusicPinSourceText"
+                                                   Text="📌"
+                                                   FontSize="10"
+                                                   Opacity="0.55"
+                                                   Foreground="{DynamicResource SecondaryBrush}" />
+                                    </Button>
+                                </StackPanel>
+
+                                <TextBlock x:Name="MusicExpandedTitleText"
+                                           Text="Parça Başlığı"
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           LineHeight="19"
+                                           Foreground="{DynamicResource TextBrush}"
+                                           TextWrapping="Wrap"
+                                           MaxHeight="40"
+                                           TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock x:Name="MusicExpandedArtistText"
+                                           Text="Sanatçı"
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource SecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,3,0,0" />
+
+                                <TextBlock x:Name="MusicExpandedLyricText"
+                                           Text=""
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="11"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,4,0,0"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button x:Name="MusicExpandedLyricsBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="26" Height="26" Padding="0" Margin="0,0,2,0"
+                                        Click="LyricsOverlayButton_Click"
+                                        ToolTip="Şarkı Sözleri">
+                                    <TextBlock Text="♪"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Button>
+                                <Button x:Name="MusicExpandedCcBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="26" Height="26" Padding="0" Margin="0,0,2,0"
+                                        Click="HoverCcButton_Click"
+                                        ToolTip="Denetim Merkezi">
+                                    <Viewbox Width="13" Height="13">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconControlCenter}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                                <Button Style="{StaticResource GhostButtonStyle}"
+                                        Width="26" Height="26" Padding="0"
+                                        Click="CollapseButton_Click">
+                                    <Viewbox Width="12" Height="12">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconChevronUp}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Row 1: Real Full-Width Audio Visualizer Strip -->
+                        <Border Grid.Row="1"
+                                Background="{DynamicResource SubtleTileSurfaceBrush}"
+                                CornerRadius="9"
+                                Padding="10,6"
+                                Margin="0,0,0,14">
+                            <controls:AudioVisualizerControl x:Name="ExpandedVisualizer"
+                                                             Height="28"
+                                                             IsCompact="False"
+                                                             BandCount="20"
+                                                             Mode="Bars"
+                                                             AccentBrush="{DynamicResource VisualizerBrush}"
+                                                             DimBrush="{DynamicResource HairlineBrush}" />
+                        </Border>
+
+                        <!-- Row 2: Thin Seekable Progress Bar + Elapsed / Remaining -->
+                        <Grid x:Name="MusicProgressRow" Grid.Row="2" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="MusicElapsedText"
+                                       Grid.Column="0"
+                                       Text="0:00"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0" />
+
+                            <Grid x:Name="MusicSeekBarHost"
+                                  Grid.Column="1"
+                                  Height="16"
+                                  Background="Transparent"
+                                  Cursor="Hand"
+                                  VerticalAlignment="Center"
+                                  MouseLeftButtonUp="MusicSeekBar_MouseLeftButtonUp">
+                                <Border Height="3" CornerRadius="1.5" Background="{DynamicResource ProgressTrackBrush}" VerticalAlignment="Center" />
+                                <Border x:Name="MusicProgressFill"
+                                        Height="3"
+                                        Width="0"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource ProgressBrush}" />
+                            </Grid>
+
+                            <TextBlock x:Name="MusicRemainingText"
+                                       Grid.Column="2"
+                                       Text="-0:00"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource InactiveBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0" />
+                        </Grid>
+
+                        <!-- Row 3: Transport Controls + Compact Volume Control -->
+                        <Grid Grid.Row="3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left: Quiet Clock inside Music Expanded -->
+                            <TextBlock x:Name="MusicExpandedClockText"
+                                       Grid.Column="0"
+                                       Text="14:55"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource InactiveBrush}"
+                                       VerticalAlignment="Center" />
+
+                            <!-- Center: Prev / Play-Pause / Next -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="MusicExpandedPrevBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="34" Height="34" Padding="0" Margin="0,0,6,0"
+                                        Click="MediaPrev_Click">
+                                    <Viewbox Width="14" Height="14">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconPrev}" Fill="{DynamicResource TextBrush}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <Button x:Name="MusicExpandedPlayBtn"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Width="38" Height="38" Padding="0" Margin="0,0,6,0"
+                                        Click="MediaPlayPause_Click">
+                                    <Viewbox Width="15" Height="15">
+                                        <Canvas Width="16" Height="16">
+                                            <Path x:Name="MusicExpandedPlayIcon" Data="{StaticResource IconPause}" Fill="{DynamicResource AccentBrush}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <Button x:Name="MusicExpandedNextBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="34" Height="34" Padding="0"
+                                        Click="MediaNext_Click">
+                                    <Viewbox Width="14" Height="14">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconNext}" Fill="{DynamicResource TextBrush}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Right: Quiet Volume Mute & Level Readout -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="MusicExpandedMuteBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="28" Height="28" Padding="0"
+                                        Click="MediaMuteToggle_Click">
+                                    <Viewbox Width="13" Height="13">
+                                        <Canvas Width="16" Height="16">
+                                            <Path x:Name="MusicExpandedVolIcon" Data="{StaticResource IconVolume}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                                <TextBlock x:Name="MusicExpandedVolText"
+                                           Text="50%"
+                                           FontFamily="{StaticResource FontMono}"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource SecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="2,0,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 6. VOLUME TRANSIENT LAYER (248 x 40): Icon + Thin Level Bar + Dot-Matrix Percent -->
+                    <Grid x:Name="VolumeLayer" Margin="14,0,14,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Canvas Width="16" Height="16">
+                                <Path x:Name="VolumeOsdIconPath"
+                                      Data="{StaticResource IconVolume}"
+                                      Stroke="{DynamicResource AccentBrush}"
+                                      StrokeThickness="1.45"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Canvas>
+                        </Viewbox>
+
+                        <Grid x:Name="VolumeOsdTrackHost" Grid.Column="1" Height="4" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Border CornerRadius="2" Background="{DynamicResource ProgressTrackBrush}" />
+                            <Border x:Name="VolumeOsdFill"
+                                    CornerRadius="2"
+                                    Width="80"
+                                    HorizontalAlignment="Left"
+                                    Background="{DynamicResource ProgressBrush}" />
+                        </Grid>
+
+                        <controls:DotMatrixDisplay x:Name="VolumeOsdMatrix"
+                                                   Grid.Column="2"
+                                                   Text="50"
+                                                   DotSize="1.6"
+                                                   DotSpacing="0.9"
+                                                   CharSpacing="2.8"
+                                                   LitBrush="{DynamicResource TextBrush}"
+                                                   UnlitBrush="{DynamicResource DotMatrixUnlitBrush}"
+                                                   RoundDots="True"
+                                                   VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- 7. NOTIFICATION / TRACK-CHANGE LAYER (220-380 x 42) -->
+                    <Grid x:Name="NotificationLayer" Margin="12,0,14,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Operation Check Icon Badge -->
+                        <Border x:Name="NotificationCheckBadge"
+                                Grid.Column="0"
+                                Width="22" Height="22"
+                                CornerRadius="11"
+                                Background="{DynamicResource AccentWashStrongBrush}"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0">
+                            <Viewbox Width="11" Height="11">
+                                <Canvas Width="16" Height="16">
+                                    <Path Data="{StaticResource IconCheck}"
+                                          Stroke="{DynamicResource AccentBrush}"
+                                          StrokeThickness="1.9"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+
+                        <!-- Track-Change Mini Album Cover Badge (shown only for track-change notifications) -->
+                        <Border x:Name="NotificationArtBadge"
+                                Grid.Column="0"
+                                Width="26" Height="26"
+                                CornerRadius="7"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                BorderThickness="1"
+                                ClipToBounds="True"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0"
+                                Visibility="Collapsed">
+                            <Grid>
+                                <Viewbox Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" />
+                                    </Canvas>
+                                </Viewbox>
+                                <Image x:Name="NotificationArtImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip>
+                                        <RectangleGeometry RadiusX="6" RadiusY="6" Rect="0,0,24,24" />
+                                    </Image.Clip>
+                                </Image>
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="NotificationText"
+                                       Text="Ayarlar kaydedildi"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="NotificationSubText"
+                                       Text=""
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 8. CONTROL CENTER ANCHOR LAYER (232 x 36): Active anchor capsule above Control Center drawer -->
+                    <Grid x:Name="ControlCenterAnchorLayer" Margin="14,0,14,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Width="13" Height="13" VerticalAlignment="Center">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconControlCenter}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.45" StrokeStartLineCap="Round" />
+                            </Canvas>
+                        </Viewbox>
+
+                        <TextBlock x:Name="ControlCenterAnchorLabel"
+                                   Grid.Column="1"
+                                   Text="Denetim Merkezi"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+
+                        <Viewbox Grid.Column="2" Width="11" Height="11" VerticalAlignment="Center">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconChevronUp}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" />
+                            </Canvas>
+                        </Viewbox>
+                    </Grid>
+
+                    <!-- 9. EXPANDED LAYER (444 x 242): Large Clock, Date, Quick Controls, Favorites -->
+                    <Grid x:Name="ExpandedLayer" Margin="20,16,20,16" Visibility="Collapsed" Opacity="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <controls:DotMatrixDisplay x:Name="ExpandedClockMatrix"
+                                                               Text="14:55"
+                                                               DotSize="2.55"
+                                                               DotSpacing="1.25"
+                                                               CharSpacing="4.6"
+                                                               LitBrush="{DynamicResource TextBrush}"
+                                                               ColonBrush="{DynamicResource AccentBrush}"
+                                                               UnlitBrush="{DynamicResource DotMatrixUnlitBrush}"
+                                                               RoundDots="True"
+                                                               VerticalAlignment="Bottom" />
+                                    <TextBlock x:Name="ExpandedSecondsText"
+                                               Text="42"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource InactiveBrush}"
+                                               VerticalAlignment="Bottom"
+                                               Margin="8,0,0,1" />
+                                </StackPanel>
+
+                                <TextBlock x:Name="ExpandedDateText"
+                                           Text="22 Aralık 2026, Salı"
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource SecondaryBrush}"
+                                           Margin="0,7,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button x:Name="ExpandedCcButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="26" Height="26" Padding="0" Margin="0,0,4,0"
+                                        Click="HoverCcButton_Click"
+                                        ToolTip="Denetim Merkezi">
+                                    <Viewbox Width="13" Height="13">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconControlCenter}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                                <Button Style="{StaticResource GhostButtonStyle}"
+                                        Width="26" Height="26"
+                                        Padding="0"
+                                        Click="CollapseButton_Click">
+                                    <Viewbox Width="12" Height="12">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconChevronUp}"
+                                                  Stroke="{DynamicResource SecondaryBrush}"
+                                                  StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.55*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button x:Name="ExpandedCmdButton"
+                                    Grid.Column="0"
+                                    Style="{StaticResource SurfaceButtonStyle}"
+                                    Padding="12,9"
+                                    HorizontalContentAlignment="Stretch"
+                                    Click="ExpandedCmdButton_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Viewbox Width="13" Height="13" Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconSearch}"
+                                                  Stroke="{DynamicResource AccentBrush}"
+                                                  StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock x:Name="ExpandedCmdLabel"
+                                               Grid.Column="1"
+                                               Text="Command Space"
+                                               FontSize="12"
+                                               FontWeight="Medium"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ExpandedHotkeyHint"
+                                               Grid.Column="2"
+                                               Text="Alt+Spc"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="9.5"
+                                               Foreground="{DynamicResource InactiveBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="ExpandedMonitorButton"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SurfaceButtonStyle}"
+                                    Padding="10,9"
+                                    Click="ExpandedMonitorButton_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Viewbox Width="13" Height="13" Margin="0,0,7,0">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="{StaticResource IconMonitor}"
+                                                  Stroke="{DynamicResource SecondaryBrush}"
+                                                  StrokeThickness="1.4"
+                                                  StrokeStartLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock x:Name="ExpandedMonitorLabel"
+                                               Text="LS24D36xG"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource SecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               MaxWidth="92" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="ExpandedSettingsButton"
+                                    Grid.Column="4"
+                                    Style="{StaticResource SurfaceButtonStyle}"
+                                    Padding="11,9"
+                                    Click="ExpandedSettingsButton_Click"
+                                    ToolTip="Ayarlar">
+                                <Viewbox Width="14" Height="14">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconSettings}"
+                                              Stroke="{DynamicResource SecondaryBrush}"
+                                              StrokeThickness="1.4"
+                                              StrokeStartLineCap="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </Grid>
+
+                        <Grid Grid.Row="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,10" />
+
+                            <ItemsControl x:Name="ExpandedFavoritesList"
+                                          Grid.Row="1"
+                                          ItemTemplate="{StaticResource CoreFavoriteTemplate}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+
+                            <TextBlock x:Name="ExpandedFavEmptyText"
+                                       Grid.Row="1"
+                                       Text="Command Space üzerinden favori ekleyebilirsin"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource InactiveBrush}"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,704 @@
+<UserControl x:Class="IK4RUS.Desktop.Shell.SettingsUi.ThemeStudioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+
+    <StackPanel>
+        <!-- Mode Switcher: Gallery vs Custom Theme Editor -->
+        <Grid Margin="0,2,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnTabGallery"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Content="Tema Galerisi"
+                        FontSize="12"
+                        Padding="12,6"
+                        Margin="0,0,6,0"
+                        Click="BtnTabGallery_Click" />
+                <Button x:Name="BtnTabEditor"
+                        Style="{StaticResource SurfaceButtonStyle}"
+                        Content="Özel Tema Editörü"
+                        FontSize="12"
+                        Padding="12,6"
+                        Click="BtnTabEditor_Click" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnImportJson"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Content="JSON İçe Aktar"
+                        FontSize="11.5"
+                        Padding="9,5"
+                        Margin="0,0,4,0"
+                        Click="BtnImportJson_Click" />
+                <Button x:Name="BtnExportJson"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Content="Dışa Aktar"
+                        FontSize="11.5"
+                        Padding="9,5"
+                        Margin="0,0,4,0"
+                        Click="BtnExportJson_Click" />
+                <Button x:Name="BtnResetDefault"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Content="Varsayılan"
+                        FontSize="11.5"
+                        Padding="9,5"
+                        Click="BtnResetDefault_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Status / Feedback Banner -->
+        <Border x:Name="StudioStatusBanner"
+                Visibility="Collapsed"
+                Background="{DynamicResource AccentWashBrush}"
+                BorderBrush="{DynamicResource AccentRimBrush}"
+                BorderThickness="1"
+                CornerRadius="9"
+                Padding="11,7"
+                Margin="0,0,0,10">
+            <TextBlock x:Name="StudioStatusText"
+                       FontFamily="{DynamicResource FontPrimary}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource TextBrush}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Active Smart Profile Theme Override Indicator -->
+        <Border x:Name="ProfileThemeOverrideBanner"
+                Visibility="Collapsed"
+                Background="{DynamicResource RecessedBrush}"
+                BorderBrush="{DynamicResource AccentRimBrush}"
+                BorderThickness="1"
+                CornerRadius="9"
+                Padding="11,7"
+                Margin="0,0,0,12">
+            <TextBlock x:Name="ProfileThemeOverrideText"
+                       FontFamily="{DynamicResource FontPrimary}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource AccentBrush}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <!-- VIEW 1: THEME GALLERY + DYNAMIC THEMES -->
+        <StackPanel x:Name="GalleryPanel" Visibility="Visible">
+
+            <!-- Dynamic Themes Strip (Album Sync + Wallpaper Sync) -->
+            <Border Background="{DynamicResource RecessedBrush}"
+                    BorderBrush="{DynamicResource HairlineFaintBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="14,12"
+                    Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock x:Name="LblDynamicSection"
+                               Text="Dinamik Temalar"
+                               FontFamily="{DynamicResource FontPrimary}"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               Margin="0,0,0,10" />
+
+                    <!-- Album Sync Scope -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="LblAlbumSyncTitle"
+                                       Text="Album Sync"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock x:Name="LblAlbumSyncDesc"
+                                       Text="Müzik çalarken albüm kapağından canlı renk uyumu (~800 ms geçiş)"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox x:Name="AlbumSyncScopeCombo"
+                                  Grid.Column="1"
+                                  Style="{StaticResource SurfaceComboBoxStyle}"
+                                  Width="195"
+                                  VerticalAlignment="Center"
+                                  SelectionChanged="AlbumSyncScopeCombo_SelectionChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,10" />
+
+                    <!-- Wallpaper Sync -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="LblWallpaperSyncTitle"
+                                       Text="Wallpaper Sync"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock x:Name="LblWallpaperSyncDesc"
+                                       Text="Windows masaüstü duvar kâğıdından yerel renk çıkarır (ekran görüntüsü almaz)"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <CheckBox x:Name="WallpaperSyncCheck"
+                                  Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitchStyle}"
+                                  VerticalAlignment="Center"
+                                  Checked="WallpaperSyncCheck_Changed"
+                                  Unchecked="WallpaperSyncCheck_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="WallpaperFollowMonitorCheck"
+                                  Content="Dynamic Core monitörünün duvar kâğıdını kullan"
+                                  Foreground="{DynamicResource SecondaryBrush}"
+                                  FontFamily="{DynamicResource FontPrimary}"
+                                  FontSize="11.5"
+                                  VerticalAlignment="Center"
+                                  Checked="WallpaperSyncCheck_Changed"
+                                  Unchecked="WallpaperSyncCheck_Changed" />
+                        <Button x:Name="BtnRefreshWallpaper"
+                                Grid.Column="1"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="Şimdi Yenile"
+                                FontSize="11"
+                                Padding="8,4"
+                                Click="BtnRefreshWallpaper_Click" />
+                    </Grid>
+
+                    <!-- Windows Accent Sync (read-only DWM accent) -->
+                    <Grid Margin="0,10,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="LblWinAccentTitle"
+                                       Text="Windows Vurgu Rengi Senkronizasyonu"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock x:Name="LblWinAccentDesc"
+                                       Text="Windows DWM vurgu rengini salt okunur olarak okur ve WCAG kontrastlı palet üretir"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <CheckBox x:Name="WindowsAccentSyncCheck"
+                                  Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitchStyle}"
+                                  VerticalAlignment="Center"
+                                  Checked="WindowsAccentSyncCheck_Changed"
+                                  Unchecked="WindowsAccentSyncCheck_Changed" />
+                    </Grid>
+
+                    <!-- Time-of-Day Automatic Theme Schedule (Day / Night) -->
+                    <Grid Margin="0,6,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="LblTimeThemeTitle"
+                                       Text="Zaman Bazlı Otomatik Tema (Gündüz / Gece)"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock x:Name="LblTimeThemeDesc"
+                                       Text="07:00 gündüz / 20:00 gece temaları arasında otomatik geçiş yapar"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <CheckBox x:Name="TimeBasedThemeCheck"
+                                  Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitchStyle}"
+                                  VerticalAlignment="Center"
+                                  Checked="TimeBasedTheme_Changed"
+                                  Unchecked="TimeBasedTheme_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                            <TextBlock x:Name="LblDayTheme" Text="Gündüz Teması" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="DayThemeCombo" Style="{StaticResource SurfaceComboBoxStyle}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="TimeBasedTheme_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                            <TextBlock x:Name="LblDayHour" Text="Saat" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="DayHourCombo" Width="76" Style="{StaticResource SurfaceComboBoxStyle}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="TimeBasedTheme_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="4,0,4,0">
+                            <TextBlock x:Name="LblNightTheme" Text="Gece Teması" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="NightThemeCombo" Style="{StaticResource SurfaceComboBoxStyle}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="TimeBasedTheme_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3">
+                            <TextBlock x:Name="LblNightHour" Text="Saat" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="NightHourCombo" Width="76" Style="{StaticResource SurfaceComboBoxStyle}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="TimeBasedTheme_Changed" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,10,0,10" />
+
+                    <!-- V1.0 Theme Studio 2.0 Surface & Typography Preferences -->
+                    <TextBlock x:Name="LblStudio2Title"
+                               Text="Theme Studio 2.0 · Yüzey, Tipografi &amp; Hareket"
+                               FontFamily="{DynamicResource FontPrimary}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               Margin="0,0,0,8" />
+
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <CheckBox x:Name="OledBlackCheck"
+                                  Content="OLED Saf Siyah (#000000)"
+                                  Foreground="{DynamicResource TextBrush}"
+                                  FontFamily="{DynamicResource FontPrimary}"
+                                  FontSize="11.5"
+                                  Margin="0,0,16,4"
+                                  Checked="Studio2Pref_Changed"
+                                  Unchecked="Studio2Pref_Changed" />
+                        <CheckBox x:Name="GradientAccentCheck"
+                                  Content="Gradient Vurgu Renkleri"
+                                  Foreground="{DynamicResource TextBrush}"
+                                  FontFamily="{DynamicResource FontPrimary}"
+                                  FontSize="11.5"
+                                  Margin="0,0,16,4"
+                                  Checked="Studio2Pref_Changed"
+                                  Unchecked="Studio2Pref_Changed" />
+                    </WrapPanel>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                            <TextBlock x:Name="LblFontFamily" Text="Yazı Tipi" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="FontFamilyCombo" Style="{StaticResource SurfaceComboBoxStyle}" SelectionChanged="Studio2Pref_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="3,0">
+                            <TextBlock x:Name="LblIconStyle" Text="İkon Stili" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="IconStyleCombo" Style="{StaticResource SurfaceComboBoxStyle}" SelectionChanged="Studio2Pref_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="6,0,0,0">
+                            <TextBlock x:Name="LblAnimStyle" Text="Animasyon Stili" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="AnimStyleCombo" Style="{StaticResource SurfaceComboBoxStyle}" SelectionChanged="Studio2Pref_Changed" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,4,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblFontScale" Text="Yazı ölçeği" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="FontScaleSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="85" Maximum="125" Value="100" ValueChanged="Studio2Slider_ValueChanged" />
+                        <TextBlock x:Name="FontScaleVal" Grid.Column="2" Text="100%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblShadowInt" Text="Gölge yoğunluğu" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="ShadowIntSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="62" ValueChanged="Studio2Slider_ValueChanged" />
+                        <TextBlock x:Name="ShadowIntVal" Grid.Column="2" Text="62%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblGlassInt" Text="Cam yoğunluğu" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="GlassIntSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="55" ValueChanged="Studio2Slider_ValueChanged" />
+                        <TextBlock x:Name="GlassIntVal" Grid.Column="2" Text="55%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,10,0,8" />
+
+                    <!-- Per-Monitor Theme Override (applies directly to Desktop Canvas widgets per display) -->
+                    <TextBlock x:Name="LblPerMonitorTitle"
+                               Text="Monitör Bazlı Widget Teması"
+                               FontFamily="{DynamicResource FontPrimary}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               Margin="0,0,0,6" />
+                    <StackPanel x:Name="MonitorOverridesPanel" Margin="0,0,0,2" />
+                </StackPanel>
+            </Border>
+
+            <!-- Gallery Hint + Favorites Filter + Count -->
+            <Grid Margin="2,0,2,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="LblGalleryHint"
+                           Text="Üzerine gelerek canlı önizle · Tıklayarak uygula · ★ ile favorile"
+                           FontFamily="{DynamicResource FontPrimary}"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource SecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <CheckBox x:Name="FavoritesOnlyCheck"
+                          Grid.Column="1"
+                          Content="★ Yalnızca Favoriler"
+                          Foreground="{DynamicResource AccentBrush}"
+                          FontFamily="{DynamicResource FontPrimary}"
+                          FontSize="11"
+                          Margin="8,0,10,0"
+                          VerticalAlignment="Center"
+                          Checked="FavoritesOnlyCheck_Changed"
+                          Unchecked="FavoritesOnlyCheck_Changed" />
+                <TextBlock x:Name="ActiveThemeCountLabel"
+                           Grid.Column="2"
+                           Text="16 tema"
+                           FontFamily="{StaticResource FontMono}"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource InactiveBrush}"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- 2-Column Responsive Theme Cards Host -->
+            <WrapPanel x:Name="ThemeCardsPanel"
+                       Orientation="Horizontal"
+                       Margin="-4,0,-4,6" />
+        </StackPanel>
+
+        <!-- VIEW 2: CUSTOM THEME EDITOR -->
+        <StackPanel x:Name="EditorPanel" Visibility="Collapsed">
+            <Border Background="{DynamicResource RecessedBrush}"
+                    BorderBrush="{DynamicResource HairlineFaintBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="14,12"
+                    Margin="0,0,0,12">
+                <StackPanel>
+                    <!-- Theme Selector + Name + Management Actions -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock x:Name="LblEditorName" Text="Tema adı" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,4" />
+                            <TextBox x:Name="EditorNameBox" Style="{StaticResource SurfaceTextBoxStyle}" FontSize="12.5" Padding="9,6" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                            <Button x:Name="BtnEditorUndo" Style="{StaticResource GhostButtonStyle}" Content="↶ Geri Al" ToolTip="Ctrl+Z" FontSize="11" Padding="8,6" Margin="0,0,4,0" IsEnabled="False" Click="BtnEditorUndo_Click" />
+                            <Button x:Name="BtnEditorRedo" Style="{StaticResource GhostButtonStyle}" Content="↷ Yinele" ToolTip="Ctrl+Y" FontSize="11" Padding="8,6" Margin="0,0,6,0" IsEnabled="False" Click="BtnEditorRedo_Click" />
+                            <Button x:Name="BtnEditorDuplicate" Style="{StaticResource SurfaceButtonStyle}" Content="Çoğalt" FontSize="11.5" Padding="10,6" Margin="0,0,5,0" Click="BtnEditorDuplicate_Click" />
+                            <Button x:Name="BtnEditorRename" Style="{StaticResource SurfaceButtonStyle}" Content="Adlandır" FontSize="11.5" Padding="10,6" Margin="0,0,5,0" Click="BtnEditorRename_Click" />
+                            <Button x:Name="BtnEditorDelete" Style="{StaticResource GhostButtonStyle}" Content="Sil" Foreground="{DynamicResource ErrorBrush}" FontSize="11.5" Padding="10,6" Click="BtnEditorDelete_Click" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Role Swatch Selector (BG, Surface, Primary Accent, Secondary Accent, Text, Border) -->
+                    <TextBlock x:Name="LblRolePick" Text="Düzenlenecek renk rolü" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,6" />
+                    <UniformGrid Columns="6" Margin="0,0,0,12">
+                        <Button x:Name="RoleBtnBackground" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="0,0,3,0" Tag="Background" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRoleBg" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRoleBg" Text="Arka Plan" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoleBtnSurface" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="2,0" Tag="Surface" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRoleSurface" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRoleSurface" Text="Panel" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoleBtnPrimary" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="2,0" Tag="PrimaryAccent" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRolePrimary" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRolePrimary" Text="Vurgu 1" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoleBtnSecondary" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="2,0" Tag="SecondaryAccent" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRoleSecondary" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRoleSecondary" Text="Vurgu 2" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoleBtnText" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="2,0" Tag="PrimaryText" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRoleText" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRoleText" Text="Metin" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoleBtnBorder" Style="{StaticResource SurfaceButtonStyle}" Padding="4,6" Margin="3,0,0,0" Tag="Border" Click="RoleBtn_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border x:Name="SwatchRoleBorder" Width="20" Height="14" CornerRadius="4" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,0,4" />
+                                <TextBlock x:Name="LblRoleBorder" Text="Kenarlık" FontSize="10" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </UniformGrid>
+
+                    <!-- HEX / RGB / HSL Color Picker -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="134" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border x:Name="ActiveColorPreview"
+                                Width="48" Height="48"
+                                CornerRadius="10"
+                                BorderBrush="{DynamicResource HairlineBrush}"
+                                BorderThickness="1"
+                                Margin="0,0,10,0" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="HEX / RGB / HSL" FontFamily="{StaticResource FontMono}" FontSize="9.5" Foreground="{DynamicResource InactiveBrush}" Margin="0,0,0,3" />
+                            <TextBox x:Name="EditorHexBox"
+                                     Style="{StaticResource SurfaceTextBoxStyle}"
+                                     FontFamily="{StaticResource FontMono}"
+                                     FontSize="11.5"
+                                     Padding="8,5"
+                                     ToolTip="#RRGGBB, rgb(r,g,b) veya hsl(h,s%,l%)"
+                                     TextChanged="EditorHexBox_TextChanged" />
+                            <TextBlock x:Name="EditorHslReadout"
+                                       Text="hsl(106°, 81%, 80%)"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="9.5"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       Margin="2,3,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                <Button x:Name="BtnColorModeRgb" Style="{StaticResource AccentButtonStyle}" Content="RGB" FontSize="10" Padding="8,2" Margin="0,0,4,0" Click="BtnColorModeRgb_Click" />
+                                <Button x:Name="BtnColorModeHsl" Style="{StaticResource SurfaceButtonStyle}" Content="HSL" FontSize="10" Padding="8,2" Click="BtnColorModeHsl_Click" />
+                            </StackPanel>
+                            <StackPanel x:Name="RgbSlidersPanel">
+                                <Grid Margin="0,0,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="R" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderR" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="255" ValueChanged="RgbSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValR" Grid.Column="2" Text="181" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid Margin="0,0,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="G" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderG" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="255" ValueChanged="RgbSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValG" Grid.Column="2" Text="245" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="B" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderB" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="255" ValueChanged="RgbSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValB" Grid.Column="2" Text="162" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel x:Name="HslSlidersPanel" Visibility="Collapsed">
+                                <Grid Margin="0,0,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="36" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="H" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderH" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="360" ValueChanged="HslSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValH" Grid.Column="2" Text="106°" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid Margin="0,0,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="36" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="S" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderS" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" ValueChanged="HslSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValS" Grid.Column="2" Text="81%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="36" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="L" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="SliderL" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" ValueChanged="HslSlider_ValueChanged" />
+                                    <TextBlock x:Name="ValL" Grid.Column="2" Text="80%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Recent Color History Swatch Bar -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblColorHistory" Text="Renk geçmişi:" FontFamily="{DynamicResource FontPrimary}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <WrapPanel x:Name="ColorHistoryPanel" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,4,0,10" />
+
+                    <!-- Material Tuning Sliders: Border Intensity, Glow Intensity, Panel Opacity, Corner Radius -->
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblBorderInt" Text="Kenarlık yoğunluğu" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="BorderIntensitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="55" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="BorderIntensityVal" Grid.Column="2" Text="55%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblGlowInt" Text="Parlama yoğunluğu" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="GlowIntensitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="35" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="GlowIntensityVal" Grid.Column="2" Text="35%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblEditorOpacity" Text="Panel opaklığı" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="EditorOpacitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="75" Maximum="100" Value="96" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="EditorOpacityVal" Grid.Column="2" Text="96%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblCornerRadius" Text="Köşe yuvarlaklığı" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="CornerRadiusSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="8" Maximum="24" Value="16" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="CornerRadiusVal" Grid.Column="2" Text="16px" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblEditorBlur" Text="Bulanıklık / Cam" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="EditorGlassSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="55" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="EditorGlassVal" Grid.Column="2" Text="55%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="42" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblEditorShadow" Text="Gölge yoğunluğu" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <Slider x:Name="EditorShadowSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="62" ValueChanged="MaterialSlider_ValueChanged" />
+                        <TextBlock x:Name="EditorShadowVal" Grid.Column="2" Text="62%" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Live Contrast Verification Readout -->
+                    <Border x:Name="ContrastBanner"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7"
+                            Margin="0,2,0,10">
+                        <TextBlock x:Name="ContrastStatusText"
+                                   Text="WCAG Kontrast: Metin/Yüzey 14.2:1 ✓"
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SuccessBrush}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <!-- Live Preview Toggle + Save Custom Theme -->
+                    <Grid>
+                        <CheckBox x:Name="LivePreviewCheck"
+                                  Content="Canlı önizleme"
+                                  IsChecked="True"
+                                  Foreground="{DynamicResource SecondaryBrush}"
+                                  FontFamily="{DynamicResource FontPrimary}"
+                                  FontSize="12"
+                                  VerticalAlignment="Center"
+                                  Checked="LivePreviewCheck_Changed"
+                                  Unchecked="LivePreviewCheck_Changed" />
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnEditorCancelPreview"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="Önizlemeyi Geri Al"
+                                    FontSize="11.5"
+                                    Padding="10,6"
+                                    Margin="0,0,6,0"
+                                    Click="BtnEditorCancelPreview_Click" />
+                            <Button x:Name="BtnEditorSave"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Content="Özel Tema Olarak Kaydet"
+                                    FontSize="12"
+                                    Padding="14,6"
+                                    Click="BtnEditorSave_Click" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

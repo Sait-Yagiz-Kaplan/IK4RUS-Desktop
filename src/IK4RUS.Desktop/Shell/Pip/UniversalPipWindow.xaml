@@ -1,0 +1,165 @@
+<Window x:Class="IK4RUS.Desktop.Shell.Pip.UniversalPipWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="IK4RUS Universal PiP"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="440"
+        Height="290"
+        MinWidth="220"
+        MinHeight="156"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid Margin="8">
+        <Border CornerRadius="16" Background="#16000000" Margin="-4,2,-4,-6" IsHitTestVisible="False" />
+        <Border x:Name="PipFrame"
+                CornerRadius="14"
+                Background="{DynamicResource OverlaySurfaceBrush}"
+                BorderBrush="{DynamicResource SpecularBorderBrush}"
+                BorderThickness="1"
+                ClipToBounds="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="34" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="24" />
+                </Grid.RowDefinitions>
+
+                <!-- 1. Top Interactive Chrome Bar (Drag Move + Controls) -->
+                <DockPanel x:Name="TopChromeBar"
+                           Grid.Row="0"
+                           Background="{DynamicResource ElevatedBrush}"
+                           MouseLeftButtonDown="TopChrome_MouseLeftButtonDown"
+                           MouseLeftButtonUp="TopChrome_MouseLeftButtonUp">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,6,0">
+                        <Border CornerRadius="5"
+                                Background="{DynamicResource AccentWashBrush}"
+                                Padding="5,1"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="PiP"
+                                       FontFamily="{DynamicResource FontMono}"
+                                       FontSize="9.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                        </Border>
+                        <TextBlock x:Name="SourceTitleText"
+                                   Text="Universal PiP"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="145"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <Button x:Name="BtnCrop" Style="{StaticResource GhostButtonStyle}" Content="✂" ToolTip="Bölge Kırp" FontSize="11" Padding="5,2" Margin="1,0" Click="BtnCrop_Click" />
+                        <Button x:Name="BtnAspect" Style="{StaticResource SurfaceButtonStyle}" Content="⤢" ToolTip="En-Boy Kilidi" FontSize="11" Padding="5,2" Margin="1,0" Click="BtnAspect_Click" />
+                        <Button x:Name="BtnTopmost" Style="{StaticResource SurfaceButtonStyle}" Content="📌" ToolTip="Her Zaman Üstte" FontSize="10" Padding="5,2" Margin="1,0" Click="BtnTopmost_Click" />
+                        <Button x:Name="BtnClickThrough" Style="{StaticResource GhostButtonStyle}" Content="👻" ToolTip="Tıklama Geçirgen (Click-Through)" FontSize="10" Padding="5,2" Margin="1,0" Click="BtnClickThrough_Click" />
+                        <Button x:Name="BtnReturnSource" Style="{StaticResource GhostButtonStyle}" Content="↩" ToolTip="Kaynak Pencereye Dön" FontSize="11" Padding="5,2" Margin="1,0" Click="BtnReturnSource_Click" />
+                        <Button x:Name="BtnClosePip" Style="{StaticResource GhostButtonStyle}" Content="✕" ToolTip="Kapat" FontSize="10.5" Padding="6,2" Margin="2,0,0,0" Click="BtnClosePip_Click" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- 2. Live DWM Thumbnail Viewport -->
+                <Border x:Name="PipViewport"
+                        Grid.Row="1"
+                        Background="{DynamicResource BackgroundBrush}"
+                        ClipToBounds="True"
+                        LayoutUpdated="PipViewport_LayoutUpdated">
+                    <Grid>
+                        <Image x:Name="SyntheticPipImage"
+                               Stretch="Uniform"
+                               Visibility="Collapsed" />
+                        <Border x:Name="SyntheticCropBadge"
+                                Visibility="Collapsed"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Margin="8"
+                                CornerRadius="6"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1"
+                                Padding="6,2">
+                            <TextBlock x:Name="SyntheticCropBadgeText"
+                                       Text="Crop"
+                                       FontFamily="{DynamicResource FontMono}"
+                                       FontSize="9.5"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                        </Border>
+                        <StackPanel x:Name="StatusPlaceholder"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Margin="12">
+                            <TextBlock x:Name="StatusTitleText"
+                                       Text="DWM Canlı Küçük Resim"
+                                       FontFamily="{DynamicResource FontMono}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock x:Name="StatusSubText"
+                                       Text="Kaynak pencere korunur (reparent yok)"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,3,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 3. Bottom Opacity & Status Strip + Resize Grip -->
+                <DockPanel Grid.Row="2" Background="{DynamicResource ElevatedBrush}" LastChildFill="True">
+                    <TextBlock x:Name="PipMetaText"
+                               DockPanel.Dock="Left"
+                               Text="DWM Safe · 98%"
+                               FontFamily="{DynamicResource FontMono}"
+                               FontSize="9.5"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center"
+                               Margin="10,0,8,0" />
+
+                    <!-- Bottom-right drag resize grip -->
+                    <Border x:Name="ResizeGrip"
+                            DockPanel.Dock="Right"
+                            Width="20"
+                            Height="20"
+                            Background="Transparent"
+                            Cursor="SizeNWSE"
+                            VerticalAlignment="Center"
+                            Margin="4,0,4,0"
+                            MouseLeftButtonDown="ResizeGrip_MouseLeftButtonDown"
+                            MouseMove="ResizeGrip_MouseMove"
+                            MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp">
+                        <TextBlock Text="◢"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+
+                    <!-- Opacity Slider -->
+                    <Slider x:Name="OpacitySlider"
+                            Minimum="0.30"
+                            Maximum="1.0"
+                            Value="0.98"
+                            Width="86"
+                            DockPanel.Dock="Right"
+                            VerticalAlignment="Center"
+                            Margin="4,0,4,0"
+                            Style="{StaticResource ThinSliderStyle}"
+                            ValueChanged="OpacitySlider_ValueChanged" />
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

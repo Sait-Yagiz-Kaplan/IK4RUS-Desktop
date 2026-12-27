@@ -1,0 +1,72 @@
+<Window x:Class="IK4RUS.Desktop.Shell.AppDock.StandaloneDockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="IK4RUS Dock"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        AllowDrop="True"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave"
+        DragOver="Window_DragOver"
+        Drop="Window_Drop">
+
+    <Grid Margin="10">
+        <!-- Layered soft elevation (zero DropShadowEffect offscreen GPU texture) -->
+        <Border x:Name="ShadowOuter" CornerRadius="22" Background="#16000000" Margin="-4,2,-4,-6" IsHitTestVisible="False" />
+        <Border x:Name="ShadowInner" CornerRadius="20" Background="#24000000" Margin="-2,1,-2,-3" IsHitTestVisible="False" />
+
+        <StackPanel x:Name="DockOuterStack">
+            <!-- Window Picker / Multi-Window Flyout (shown inline above/beside dock when clicking multi-window app) -->
+            <Border x:Name="WindowPickerFlyout"
+                    Visibility="Collapsed"
+                    CornerRadius="14"
+                    Background="{DynamicResource OverlaySurfaceBrush}"
+                    BorderBrush="{DynamicResource SpecularBorderBrush}"
+                    BorderThickness="1"
+                    Padding="10,8"
+                    Margin="0,0,0,8"
+                    MaxWidth="420"
+                    HorizontalAlignment="Center">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6" LastChildFill="True">
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="✕"
+                                FontSize="10"
+                                Padding="6,2"
+                                Click="BtnClosePicker_Click" />
+                        <TextBlock x:Name="PickerHeaderText"
+                                   Text="Açık Pencereler"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+                    <StackPanel x:Name="PickerItemsPanel" />
+                </StackPanel>
+            </Border>
+
+            <!-- Main Dock Pill -->
+            <Border x:Name="DockShell"
+                    CornerRadius="18"
+                    Background="{DynamicResource OverlaySurfaceBrush}"
+                    BorderBrush="{DynamicResource SpecularBorderBrush}"
+                    BorderThickness="1"
+                    Padding="10,8"
+                    HorizontalAlignment="Center">
+                <StackPanel x:Name="DockItemsPanel"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center" />
+            </Border>
+        </StackPanel>
+    </Grid>
+</Window>

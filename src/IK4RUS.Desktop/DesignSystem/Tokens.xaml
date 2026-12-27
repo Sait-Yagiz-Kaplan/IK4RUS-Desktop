@@ -1,0 +1,193 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- V0.3 Default Pistachio Palette (dynamically replaced at runtime by ThemeManager/ThemeService) -->
+    <Color x:Key="ColorBg">#0C100D</Color>
+    <Color x:Key="ColorSurface">#151B16</Color>
+    <Color x:Key="ColorElevated">#1E2620</Color>
+    <Color x:Key="ColorAccent">#B5F5A2</Color>
+    <Color x:Key="ColorMutedAccent">#74C98B</Color>
+    <Color x:Key="ColorText">#F2F6F3</Color>
+    <Color x:Key="ColorSecondary">#A8B5AC</Color>
+    <Color x:Key="ColorInactive">#7C8A80</Color>
+    <Color x:Key="ColorWarn">#EAB865</Color>
+    <Color x:Key="ColorError">#EB6F75</Color>
+    <Color x:Key="ColorSuccess">#78DF9B</Color>
+
+    <!-- Material & Specular Light Derivatives -->
+    <Color x:Key="ColorRecessed">#0A0E0B</Color>
+    <Color x:Key="ColorSurfaceHover">#242E26</Color>
+    <Color x:Key="ColorPressedSurface">#111612</Color>
+    <Color x:Key="ColorHairline">#2AFFFFFF</Color>
+    <Color x:Key="ColorHairlineSubtle">#18FFFFFF</Color>
+    <Color x:Key="ColorHairlineFaint">#0EFFFFFF</Color>
+    <Color x:Key="ColorAccentWash">#16B5F5A2</Color>
+    <Color x:Key="ColorAccentWashStrong">#26B5F5A2</Color>
+    <Color x:Key="ColorAccentWashHover">#38B5F5A2</Color>
+    <Color x:Key="ColorAccentRim">#38B5F5A2</Color>
+    <Color x:Key="ColorBackdropDim">#8C0C100D</Color>
+
+    <!-- V0.3 Canonical 20-Role Solid Brushes + Legacy Aliases -->
+    <SolidColorBrush x:Key="BgBrush" Color="{StaticResource ColorBg}" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource ColorSurface}" />
+    <SolidColorBrush x:Key="ElevatedBrush" Color="{StaticResource ColorElevated}" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource ColorAccent}" />
+    <SolidColorBrush x:Key="MutedAccentBrush" Color="{StaticResource ColorMutedAccent}" />
+    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource ColorText}" />
+    <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource ColorSecondary}" />
+    <SolidColorBrush x:Key="InactiveBrush" Color="{StaticResource ColorInactive}" />
+    <SolidColorBrush x:Key="WarnBrush" Color="{StaticResource ColorWarn}" />
+    <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource ColorWarn}" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ColorError}" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource ColorSuccess}" />
+
+    <SolidColorBrush x:Key="PrimaryAccentBrush" Color="{StaticResource ColorAccent}" />
+    <SolidColorBrush x:Key="SecondaryAccentBrush" Color="{StaticResource ColorMutedAccent}" />
+    <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource ColorBg}" />
+    <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="{StaticResource ColorSurface}" />
+    <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="{StaticResource ColorElevated}" />
+    <SolidColorBrush x:Key="HoverSurfaceBrush" Color="{StaticResource ColorSurfaceHover}" />
+    <SolidColorBrush x:Key="PressedSurfaceBrush" Color="{StaticResource ColorPressedSurface}" />
+    <SolidColorBrush x:Key="SelectedSurfaceBrush" Color="{StaticResource ColorAccentWashStrong}" />
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="{StaticResource ColorText}" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="{StaticResource ColorSecondary}" />
+    <SolidColorBrush x:Key="MutedTextBrush" Color="{StaticResource ColorInactive}" />
+    <SolidColorBrush x:Key="BorderBrushToken" Color="#2A362D" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#1C241E" />
+    <SolidColorBrush x:Key="GlowBrush" Color="#44B5F5A2" />
+    <SolidColorBrush x:Key="ShadowBrush" Color="#000000" />
+    <SolidColorBrush x:Key="ProgressBrush" Color="{StaticResource ColorAccent}" />
+    <SolidColorBrush x:Key="VisualizerBrush" Color="{StaticResource ColorAccent}" />
+
+    <CornerRadius x:Key="ThemeCornerRadius">16</CornerRadius>
+    <CornerRadius x:Key="ThemeSmallCornerRadius">9</CornerRadius>
+
+    <!-- Design System 2.0 Central Spacing, Typography Scale, Radii & State Tokens -->
+    <GridLength x:Key="SpaceXsLen">4</GridLength>
+    <GridLength x:Key="SpaceSmLen">8</GridLength>
+    <GridLength x:Key="SpaceMdLen">12</GridLength>
+    <GridLength x:Key="SpaceLgLen">16</GridLength>
+    <GridLength x:Key="SpaceXlLen">24</GridLength>
+    <Thickness x:Key="PadCompact">8,5</Thickness>
+    <Thickness x:Key="PadStandard">12,8</Thickness>
+    <Thickness x:Key="PadCard">16,14</Thickness>
+    <CornerRadius x:Key="RadiusSm">6</CornerRadius>
+    <CornerRadius x:Key="RadiusMd">10</CornerRadius>
+    <CornerRadius x:Key="RadiusLg">14</CornerRadius>
+    <CornerRadius x:Key="RadiusXl">18</CornerRadius>
+    <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+    <SolidColorBrush x:Key="FocusRingBrush" Color="#CCB5F5A2" />
+    <SolidColorBrush x:Key="SkeletonBaseBrush" Color="#1AFFFFFF" />
+    <SolidColorBrush x:Key="SkeletonHighlightBrush" Color="#2EFFFFFF" />
+    <SolidColorBrush x:Key="DotMatrixUnlitBrush" Color="#10FFFFFF" />
+    <SolidColorBrush x:Key="SubtleTileSurfaceBrush" Color="#0CFFFFFF" />
+    <SolidColorBrush x:Key="ProgressTrackBrush" Color="#1EFFFFFF" />
+
+    <SolidColorBrush x:Key="RecessedBrush" Color="{StaticResource ColorRecessed}" />
+    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="{StaticResource ColorSurfaceHover}" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="{StaticResource ColorHairline}" />
+    <SolidColorBrush x:Key="HairlineSubtleBrush" Color="{StaticResource ColorHairlineSubtle}" />
+    <SolidColorBrush x:Key="HairlineFaintBrush" Color="{StaticResource ColorHairlineFaint}" />
+    <SolidColorBrush x:Key="AccentWashBrush" Color="{StaticResource ColorAccentWash}" />
+    <SolidColorBrush x:Key="AccentWashStrongBrush" Color="{StaticResource ColorAccentWashStrong}" />
+    <SolidColorBrush x:Key="AccentWashHoverBrush" Color="{StaticResource ColorAccentWashHover}" />
+    <SolidColorBrush x:Key="AccentRimBrush" Color="{StaticResource ColorAccentRim}" />
+    <SolidColorBrush x:Key="BackdropDimBrush" Color="{StaticResource ColorBackdropDim}" />
+
+    <!-- Smoked Matte Physical Surface Gradients (Vision Pro depth + Braun restraint) -->
+    <LinearGradientBrush x:Key="SmokedSurfaceBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#F2171B18" Offset="0.0" />
+        <GradientStop Color="#F4121513" Offset="0.28" />
+        <GradientStop Color="#F60E110F" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Smoked Translucent Surface when live DWM Acrylic is active underneath -->
+    <LinearGradientBrush x:Key="SmokedGlassDwmBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#CC161A17" Offset="0.0" />
+        <GradientStop Color="#D4111412" Offset="0.4" />
+        <GradientStop Color="#DB0D100E" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Dynamic Core Physical Capsule Material -->
+    <LinearGradientBrush x:Key="CoreCapsuleBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#F4181D1A" Offset="0.0" />
+        <GradientStop Color="#F6121513" Offset="0.45" />
+        <GradientStop Color="#F80D100E" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Dynamic Core Hover Material (subtle upper ambient light) -->
+    <LinearGradientBrush x:Key="CoreCapsuleHoverBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#F51E2420" Offset="0.0" />
+        <GradientStop Color="#F6151916" Offset="0.45" />
+        <GradientStop Color="#F8101311" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Machined Specular Rim Border (brighter top edge, quiet bottom edge) -->
+    <LinearGradientBrush x:Key="SpecularBorderBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#30FFFFFF" Offset="0.0" />
+        <GradientStop Color="#14FFFFFF" Offset="0.35" />
+        <GradientStop Color="#0AFFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SpecularBorderHoverBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#44FFFFFF" Offset="0.0" />
+        <GradientStop Color="#1CFFFFFF" Offset="0.35" />
+        <GradientStop Color="#0EFFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Top Specular Inner Sheen Line (soft satin machined highlight) -->
+    <LinearGradientBrush x:Key="TopSheenBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="#00FFFFFF" Offset="0.0" />
+        <GradientStop Color="#1AFFFFFF" Offset="0.24" />
+        <GradientStop Color="#26FFFFFF" Offset="0.5" />
+        <GradientStop Color="#1AFFFFFF" Offset="0.76" />
+        <GradientStop Color="#00FFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Subtle Pistachio Ambient Sheen for Notifications -->
+    <LinearGradientBrush x:Key="NotifSheenBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="#00B5F5A2" Offset="0.0" />
+        <GradientStop Color="#44B5F5A2" Offset="0.35" />
+        <GradientStop Color="#5AB5F5A2" Offset="0.5" />
+        <GradientStop Color="#44B5F5A2" Offset="0.65" />
+        <GradientStop Color="#00B5F5A2" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Project-Local OFL Typography (Inter for UI, JetBrains Mono strictly for numbers/shortcuts) -->
+    <FontFamily x:Key="FontPrimary">pack://application:,,,/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="FontDisplay">pack://application:,,,/Assets/Fonts/#Inter, Segoe UI Variable Display, Segoe UI</FontFamily>
+    <FontFamily x:Key="FontMono">pack://application:,,,/Assets/Fonts/#JetBrains Mono, Cascadia Mono, Consolas</FontFamily>
+
+    <!-- Dynamic Typography Scale Tokens (updated live by ThemeService from ThemeFontScale) -->
+    <sys:Double x:Key="ThemeFontScale">1.0</sys:Double>
+    <sys:Double x:Key="FontSizeCaption">10.5</sys:Double>
+    <sys:Double x:Key="FontSizeSmall">11.5</sys:Double>
+    <sys:Double x:Key="FontSizeBody">12.5</sys:Double>
+    <sys:Double x:Key="FontSizeSubtitle">14.0</sys:Double>
+    <sys:Double x:Key="FontSizeTitle">16.0</sys:Double>
+    <sys:Double x:Key="FontSizeHero">20.0</sys:Double>
+
+    <!-- Diffused Physical Depth Shadows (Never neon) -->
+    <DropShadowEffect x:Key="OverlayShadow"
+                      Color="#000000"
+                      Direction="270"
+                      ShadowDepth="18"
+                      BlurRadius="48"
+                      Opacity="0.68" />
+
+    <DropShadowEffect x:Key="CoreShadow"
+                      Color="#000000"
+                      Direction="270"
+                      ShadowDepth="8"
+                      BlurRadius="26"
+                      Opacity="0.58" />
+
+    <DropShadowEffect x:Key="TileIconShadow"
+                      Color="#000000"
+                      Direction="270"
+                      ShadowDepth="3"
+                      BlurRadius="10"
+                      Opacity="0.45" />
+
+</ResourceDictionary>

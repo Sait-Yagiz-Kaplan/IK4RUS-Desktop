@@ -1,0 +1,281 @@
+<Window x:Class="IK4RUS.Desktop.Shell.Notifications.NotificationHubWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="IK4RUS Notification Hub"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="540"
+        Height="610"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid Margin="12">
+        <Border CornerRadius="22" Background="#14000000" Margin="-6,3,-6,-9" IsHitTestVisible="False" />
+        <Border CornerRadius="20" Background="#22000000" Margin="-3,1,-3,-4" IsHitTestVisible="False" />
+        <Border x:Name="HubRoot"
+                CornerRadius="18"
+                Background="{DynamicResource OverlaySurfaceBrush}"
+                BorderBrush="{DynamicResource SpecularBorderBrush}"
+                BorderThickness="1"
+                ClipToBounds="True">
+            <Grid x:Name="HubInner" Margin="18,16,18,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- 1. Header -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,10" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Viewbox Width="15" Height="15" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconBell}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.45" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="TitleText"
+                                   Text="Bildirim Merkezi"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="15.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border x:Name="UnreadBadgeBorder"
+                                CornerRadius="8"
+                                Background="{DynamicResource AccentWashBrush}"
+                                Padding="7,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="UnreadBadgeText"
+                                       Text="0"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                        </Border>
+                        <Border x:Name="QuietQueueBadgeBorder"
+                                Visibility="Collapsed"
+                                CornerRadius="8"
+                                Background="{DynamicResource ElevatedBrush}"
+                                BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                BorderThickness="1"
+                                Padding="7,2"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="QuietQueueBadgeText"
+                                       Text="Sessiz: 0"
+                                       FontFamily="{StaticResource FontMono}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource WarnBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="BtnQuietToggle"
+                                Style="{StaticResource SurfaceButtonStyle}"
+                                Content="Sessiz"
+                                FontSize="10.5"
+                                Padding="8,4"
+                                Margin="0,0,4,0"
+                                Click="BtnQuietToggle_Click" />
+                        <Button x:Name="BtnMarkAllRead"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="Tümünü Oku"
+                                FontSize="10.5"
+                                Padding="8,4"
+                                Margin="0,0,4,0"
+                                Click="BtnMarkAllRead_Click" />
+                        <Button x:Name="BtnClearAll"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Content="Temizle"
+                                FontSize="10.5"
+                                Padding="8,4"
+                                Margin="0,0,4,0"
+                                Click="BtnClearAll_Click" />
+                        <Button Style="{StaticResource GhostButtonStyle}"
+                                Content="✕"
+                                FontSize="11"
+                                Padding="8,4"
+                                Click="BtnClose_Click" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- 2. Search Bar -->
+                <Border Grid.Row="1"
+                        Background="{DynamicResource ElevatedBrush}"
+                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="10,6.5"
+                        Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Viewbox Width="12" Height="12" Margin="0,0,7,0" VerticalAlignment="Center">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource InactiveBrush}" StrokeThickness="1.45" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="SearchPlaceholder"
+                                   Grid.Column="1"
+                                   Text="Bildirimlerde, kaynaklarda ara..."
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   IsHitTestVisible="False"
+                                   VerticalAlignment="Center" />
+                        <TextBox x:Name="SearchBox"
+                                 Grid.Column="1"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{DynamicResource TextBrush}"
+                                 CaretBrush="{DynamicResource AccentBrush}"
+                                 FontFamily="{DynamicResource FontPrimary}"
+                                 FontSize="12"
+                                 TextChanged="SearchBox_TextChanged" />
+                    </Grid>
+                </Border>
+
+                <!-- 3. Filters + Group Toggle + Source Prefs Toggle -->
+                <DockPanel Grid.Row="2" Margin="0,0,0,8">
+                    <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <Button x:Name="FilterAllBtn" Tag="All" Style="{StaticResource AccentButtonStyle}" Content="Tümü" FontSize="10.5" Padding="8,3.5" Margin="0,0,4,0" Click="FilterBtn_Click" />
+                        <Button x:Name="FilterUnreadBtn" Tag="Unread" Style="{StaticResource GhostButtonStyle}" Content="Okunmamış" FontSize="10.5" Padding="8,3.5" Margin="0,0,4,0" Click="FilterBtn_Click" />
+                        <Button x:Name="FilterPinnedBtn" Tag="Pinned" Style="{StaticResource GhostButtonStyle}" Content="Sabitli" FontSize="10.5" Padding="8,3.5" Margin="0,0,4,0" Click="FilterBtn_Click" />
+                        <Button x:Name="FilterQuietBtn" Tag="QuietQueued" Style="{StaticResource GhostButtonStyle}" Content="Sessiz Kuyruk" FontSize="10.5" Padding="8,3.5" Margin="0,0,4,0" Click="FilterBtn_Click" />
+                    </WrapPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnGroupToggle" Style="{StaticResource GhostButtonStyle}" Content="Grupla" FontSize="10.5" Padding="8,3.5" Margin="0,0,4,0" Click="BtnGroupToggle_Click" />
+                        <Button x:Name="BtnPrefsToggle" Style="{StaticResource GhostButtonStyle}" Content="Kaynaklar" FontSize="10.5" Padding="8,3.5" Click="BtnPrefsToggle_Click" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- 4. Honest Windows UserNotificationListener Bridge Status Strip -->
+                <Border x:Name="WinBridgeBanner"
+                        Grid.Row="3"
+                        CornerRadius="10"
+                        Background="{DynamicResource SubtleTileSurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineFaintBrush}"
+                        BorderThickness="1"
+                        Padding="10,7"
+                        Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock x:Name="WinBridgeTitleText"
+                                       Text="Windows Bildirim Köprüsü · İsteğe Bağlı"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock x:Name="WinBridgeStatusText"
+                                       Text="Yerel IK4RUS Bildirim Merkezi aktif · WinRT UserNotificationListener paketli kimlik gerektirir"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource SecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,1,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnWinBridgeConsent"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Content="İzin İste"
+                                    FontSize="10"
+                                    Padding="7,3"
+                                    Margin="0,0,4,0"
+                                    Click="BtnWinBridgeConsent_Click" />
+                            <Button x:Name="BtnWinNotifSettings"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="Win Ayarları"
+                                    FontSize="10"
+                                    Padding="7,3"
+                                    Click="BtnWinNotifSettings_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 5. Inline Per-Source / Per-App Preferences Drawer -->
+                <Border x:Name="SourcePrefsHost"
+                        Grid.Row="4"
+                        Visibility="Collapsed"
+                        CornerRadius="10"
+                        Background="{DynamicResource RecessedBrush}"
+                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                        BorderThickness="1"
+                        Padding="10,8"
+                        Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock x:Name="LblSourcePrefsTitle"
+                                   Text="Kaynak Bazlı Bildirim Tercihleri (Etkin · Dynamic Core · Sessiz Mod İstisnası)"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SecondaryBrush}"
+                                   Margin="0,0,0,6" />
+                        <ScrollViewer MaxHeight="135" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="SourcePrefsList" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <!-- 6. Notification History List (Flat or Grouped) -->
+                <Grid Grid.Row="5">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="EntriesStack" />
+                    </ScrollViewer>
+
+                    <StackPanel x:Name="EmptyStatePanel"
+                                Visibility="Collapsed"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Viewbox Width="28" Height="28" Margin="0,0,0,8" Opacity="0.45">
+                            <Canvas Width="16" Height="16">
+                                <Path Data="{StaticResource IconBell}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="EmptyStateText"
+                                   Text="Gösterilecek bildirim yok"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource SecondaryBrush}"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 7. Footer -->
+                <DockPanel Grid.Row="6" Margin="0,10,0,0">
+                    <TextBlock x:Name="FooterStatusText"
+                               DockPanel.Dock="Left"
+                               Text="Yerel saklama: 14 gün · Maks 200 öğe"
+                               FontFamily="{StaticResource FontMono}"
+                               FontSize="10"
+                               Foreground="{DynamicResource InactiveBrush}"
+                               VerticalAlignment="Center" />
+                    <Button x:Name="BtnReleaseQuiet"
+                            DockPanel.Dock="Right"
+                            Visibility="Collapsed"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Content="Sessiz Kuyruğu İşle"
+                            FontSize="10"
+                            Padding="8,3"
+                            Click="BtnReleaseQuiet_Click" />
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,1851 @@
+<Window x:Class="IK4RUS.Desktop.Shell.SettingsUi.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:IK4RUS.Desktop.DesignSystem.Controls"
+        xmlns:settingsui="clr-namespace:IK4RUS.Desktop.Shell.SettingsUi"
+        Title="IK4RUS Ayarlar"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Width="940"
+        Height="660"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid Margin="18">
+        <!-- Zero-GPU-offscreen-texture layered elevation shadow -->
+        <Border CornerRadius="22" Background="#14000000" Margin="-10,4,-10,-12" IsHitTestVisible="False" />
+        <Border CornerRadius="20" Background="#22000000" Margin="-5,2,-5,-6" IsHitTestVisible="False" />
+        <Border CornerRadius="19" Background="#32000000" Margin="-2,1,-2,-2" IsHitTestVisible="False" />
+        <Border Background="{DynamicResource SmokedSurfaceBrush}"
+                BorderBrush="{DynamicResource SpecularBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="222" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Subtle Top Specular Edge Highlight -->
+                <Border Grid.ColumnSpan="2"
+                        Height="1"
+                        VerticalAlignment="Top"
+                        Margin="28,0,28,0"
+                        Background="{DynamicResource TopSheenBrush}"
+                        Opacity="0.6"
+                        IsHitTestVisible="False" />
+
+                <!-- LEFT NAVIGATION RAIL (16 sections + Live Settings Search) -->
+                <Border Grid.Column="0"
+                        Background="{DynamicResource RecessedBrush}"
+                        BorderBrush="{DynamicResource HairlineFaintBrush}"
+                        BorderThickness="0,0,1,0"
+                        CornerRadius="17,0,0,17"
+                        Padding="12,14,12,12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Brand Mark + Title -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,2,0,10" MouseLeftButtonDown="Header_MouseLeftButtonDown" Background="Transparent">
+                            <Viewbox Width="16" Height="16" Margin="0,0,10,0">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="{StaticResource IconIcarusMark}" Fill="{DynamicResource AccentBrush}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="IK4RUS"
+                                       FontFamily="{DynamicResource FontPrimary}"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <!-- Settings Search Box -->
+                        <Border Grid.Row="1"
+                                CornerRadius="9"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                BorderThickness="1"
+                                Padding="8,5"
+                                Margin="2,0,2,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Viewbox Width="11.5" Height="11.5" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource InactiveBrush}" StrokeThickness="1.5" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBox x:Name="SettingsSearchBox"
+                                         Grid.Column="1"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="{DynamicResource TextBrush}"
+                                         CaretBrush="{DynamicResource AccentBrush}"
+                                         FontFamily="{DynamicResource FontPrimary}"
+                                         FontSize="11.5"
+                                         VerticalContentAlignment="Center"
+                                         TextChanged="SettingsSearchBox_TextChanged" />
+                                <TextBlock x:Name="SettingsSearchPlaceholder"
+                                           Grid.Column="1"
+                                           Text="Ayarlarda ara..."
+                                           FontFamily="{DynamicResource FontPrimary}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource InactiveBrush}"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Settings 2.0: 7 Organized Categories wrapping all 16+ Navigation Sections -->
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="NavStack">
+                                <TextBlock x:Name="CatGeneralHeader" Text="GENEL" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,2,0,3" />
+                                <RadioButton x:Name="NavGeneral" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" IsChecked="True" Checked="Nav_Checked" Tag="general">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconSettings}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavGeneralText" Text="Genel" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavShortcuts" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="shortcuts">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconKeyboard}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavShortcutsText" Text="Kısayollar" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatPersonalizationHeader" Text="KİŞİSELLEŞTİRME" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavAppearance" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="appearance">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconEye}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavAppearanceText" Text="Görünüm" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavThemes" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="themes">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconPalette}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavThemesText" Text="Temalar" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatDesktopHeader" Text="MASAÜSTÜ" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavCore" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="core">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconSpark}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavCoreText" Text="Dynamic Core" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavMonitors" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="monitors">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconMonitor}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavMonitorsText" Text="Monitörler" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatToolsHeader" Text="ARAÇLAR" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavCommandSpace" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="command_space">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconCommand}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavCommandSpaceText" Text="Command Space" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavShelf" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="shelf">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconShelf}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavShelfText" Text="Shelf" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavClipboard" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="clipboard">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconClipboard}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavClipboardText" Text="Clipboard" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavQuickPreview" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="quick_preview">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconDocuments}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavQuickPreviewText" Text="Quick Preview" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatProductivityHeader" Text="ÜRETKENLİK" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavWorkspaces" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="workspaces">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconWorkspace}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavWorkspacesText" Text="Workspaces &amp; Focus" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatMediaHeader" Text="MEDYA" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavMedia" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="media">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavMediaText" Text="Medya" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <TextBlock x:Name="CatSystemHeader" Text="SİSTEM" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource InactiveBrush}" Margin="10,8,0,3" />
+                                <RadioButton x:Name="NavPerformance" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="performance">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconPerformance}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavPerformanceText" Text="Performans" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavPrivacy" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="privacy">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconShield}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavPrivacyText" Text="Gizlilik" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavAdvanced" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="advanced">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconWrench}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavAdvancedText" Text="Gelişmiş" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavAbout" Style="{StaticResource SettingsNavButtonStyle}" GroupName="SettingsNav" Checked="Nav_Checked" Tag="about">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,9,0"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconInfo}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.35" /></Canvas></Viewbox>
+                                        <TextBlock x:Name="NavAboutText" Text="Hakkında" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Subtle Version Micro-Label (populated dynamically from Assembly metadata) -->
+                        <TextBlock x:Name="NavVersionText"
+                                   Grid.Row="3"
+                                   Text=""
+                                   FontFamily="{StaticResource FontMono}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource InactiveBrush}"
+                                   Margin="10,8,0,0" />
+                    </Grid>
+                </Border>
+
+                <!-- RIGHT CONTENT PANE -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="56" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="58" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar (Draggable) -->
+                    <Grid Grid.Row="0" Margin="26,0,18,0" MouseLeftButtonDown="Header_MouseLeftButtonDown" Background="Transparent">
+                        <TextBlock x:Name="PageTitleText"
+                                   Text="Genel"
+                                   FontFamily="{DynamicResource FontPrimary}"
+                                   FontSize="18"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <Button Style="{StaticResource GhostButtonStyle}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Width="30" Height="30"
+                                Padding="0"
+                                Click="CloseButton_Click">
+                            <Viewbox Width="11" Height="11">
+                                <Canvas Width="16" Height="16">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" />
+                                </Canvas>
+                            </Viewbox>
+                        </Button>
+                    </Grid>
+
+                    <!-- 16 Section Views -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="26,4,26,16">
+                        <Grid x:Name="PagesHost">
+
+                            <!-- 1. GENEL -->
+                            <StackPanel x:Name="PageGeneral" Visibility="Visible">
+                                <Grid Margin="0,6,0,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblLangTitle" Text="Dil" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblLangDesc" Text="Arayüz dili anında uygulanır" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="LanguageCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="160" VerticalAlignment="Center" SelectionChanged="LanguageCombo_SelectionChanged" />
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,16" />
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock x:Name="LblWebTitle" Text="Web arama adresi" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock x:Name="LblWebDesc" Text="{}{query} yerine arama metni yerleştirilir" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,10" />
+                                    <TextBox x:Name="WebTemplateBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- 2. GÖRÜNÜM -->
+                            <StackPanel x:Name="PageAppearance" Visibility="Collapsed">
+                                <StackPanel Margin="0,2,0,12">
+                                    <TextBlock x:Name="LblAccentTitle" Text="Hızlı vurgu rengi" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock x:Name="LblAccentDesc" Text="Tam tema galerisi ve özel tema editörü için Temalar sekmesini kullanın" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,10" />
+
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="SwatchPistachio" Style="{StaticResource SurfaceButtonStyle}" Padding="10,6" Margin="0,0,8,6" Click="AccentSwatch_Click" Tag="Pistachio">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="10" Height="10" Fill="#B5F5A2" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="TxtSwatchPistachio" Text="Antep Fıstığı" FontSize="11.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SwatchIceBlue" Style="{StaticResource SurfaceButtonStyle}" Padding="10,6" Margin="0,0,8,6" Click="AccentSwatch_Click" Tag="IceBlue">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="10" Height="10" Fill="#9AD8F5" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="TxtSwatchIceBlue" Text="Buz Mavisi" FontSize="11.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SwatchAmber" Style="{StaticResource SurfaceButtonStyle}" Padding="10,6" Margin="0,0,8,6" Click="AccentSwatch_Click" Tag="Amber">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="10" Height="10" Fill="#EFC683" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="TxtSwatchAmber" Text="Kehribar" FontSize="11.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SwatchMonochrome" Style="{StaticResource SurfaceButtonStyle}" Padding="10,6" Margin="0,0,8,6" Click="AccentSwatch_Click" Tag="Monochrome">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="10" Height="10" Fill="#DCE0DA" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="TxtSwatchMonochrome" Text="Monokrom" FontSize="11.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SwatchLavender" Style="{StaticResource SurfaceButtonStyle}" Padding="10,6" Margin="0,0,8,6" Click="AccentSwatch_Click" Tag="Lavender">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="10" Height="10" Fill="#C7B6F5" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="TxtSwatchLavender" Text="Lavanta" FontSize="11.5" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0" VerticalAlignment="Center">
+                                        <Border x:Name="CustomSwatchPreview" Width="20" Height="20" CornerRadius="6" Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Margin="0,0,8,0" />
+                                        <TextBox x:Name="CustomAccentHexBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Width="108" Padding="8,5" Text="#B5F5A2" TextChanged="CustomAccentHexBox_TextChanged" />
+                                        <Button x:Name="BtnApplyCustomAccent" Style="{StaticResource GhostButtonStyle}" Content="Özel" FontSize="11.5" Padding="10,5" Margin="6,0,0,0" Click="AccentSwatch_Click" Tag="Custom" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,12" />
+
+                                <!-- V0.3.5 Arka Plan Efektleri (Command Space Full-Screen Blur & Backdrop Personalization) -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock x:Name="LblBackdropSectionTitle" Text="Arka Plan Efektleri (Command Space)" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="BackdropMethodHintText" Text="Statik Gaussian Blur + Dim · yalnızca geçici bellekte, diske yazılmaz, kapanışta serbest bırakılır" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                                <Button x:Name="BtnBackdropLivePreview" Style="{StaticResource AccentButtonStyle}" Content="Canlı Önizle" FontSize="11.5" Padding="10,5" Margin="0,0,6,0" Click="BackdropLivePreview_Click" />
+                                                <Button x:Name="BtnBackdropReset" Style="{StaticResource GhostButtonStyle}" Content="Varsayılana Dön" FontSize="11.5" Padding="10,5" Click="BackdropResetDefaults_Click" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Live Mini Backdrop + Panel Preview Stage -->
+                                        <Border Height="68" CornerRadius="9" ClipToBounds="True" Margin="0,2,0,12" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1">
+                                            <Grid>
+                                                <!-- Simulated colorful desktop stripes behind backdrop -->
+                                                <Border x:Name="BackdropPreviewSampleBg">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Color="#1F3B4D" Offset="0.0" />
+                                                            <GradientStop Color="#2D4A3E" Offset="0.45" />
+                                                            <GradientStop Color="#3B2B4B" Offset="1.0" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                    <Border.Effect>
+                                                        <BlurEffect x:Name="BackdropPreviewBlurEffect" Radius="18" />
+                                                    </Border.Effect>
+                                                </Border>
+                                                <Rectangle x:Name="BackdropPreviewDimRect" Fill="#050706" Opacity="0.35" />
+                                                <Rectangle x:Name="BackdropPreviewTintRect" Fill="{DynamicResource AccentBrush}" Opacity="0.0" />
+                                                <!-- Crisp unblurred mini Command Space plate -->
+                                                <Border x:Name="BackdropPreviewPanelPlate"
+                                                        Width="210" Height="34"
+                                                        CornerRadius="9"
+                                                        Background="{DynamicResource SmokedSurfaceBrush}"
+                                                        BorderBrush="{DynamicResource SpecularBorderBrush}"
+                                                        BorderThickness="1"
+                                                        Opacity="0.90"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="Ne yapmak istiyorsun?" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Efekt modu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="BackdropModeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="196" SelectionChanged="BackdropControl_Changed" />
+                                        </Grid>
+
+                                        <Grid x:Name="BackdropBlurRow" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="Blur yoğunluğu (0–40)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="BackdropBlurDisabledNote" Text="" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource InactiveBrush}" Visibility="Collapsed" />
+                                            </StackPanel>
+                                            <Slider x:Name="BackdropBlurSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="40" Value="18" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="BackdropBlurValueText" Grid.Column="2" Text="18" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid x:Name="BackdropDimRow" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="Karartma (%0–80)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="BackdropDimDisabledNote" Text="" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource InactiveBrush}" Visibility="Collapsed" />
+                                            </StackPanel>
+                                            <Slider x:Name="BackdropDimSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="80" Value="35" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="BackdropDimValueText" Grid.Column="2" Text="35%" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblOpacityTitle" Text="Panel opaklığı (%65–100)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="PanelOpacitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="65" Maximum="100" Value="90" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="PanelOpacityValueText" Grid.Column="2" Text="90%" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Açılış süresi (100–500 ms)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="CmdOpenMsSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="100" Maximum="500" Value="220" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="CmdOpenMsValueText" Grid.Column="2" Text="220ms" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Kapanış süresi (100–400 ms)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="CmdCloseMsSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="100" Maximum="400" Value="170" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="CmdCloseMsValueText" Grid.Column="2" Text="170ms" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="46" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Gölge yoğunluğu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="ShadowIntensitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="100" Value="62" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="ShadowIntensityValueText" Grid.Column="2" Text="62%" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Tema renkli arka plan vurgusu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="BackdropThemeTintCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" Checked="BackdropControl_Changed" Unchecked="BackdropControl_Changed" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Arka plan efekti monitör kapsamı" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="BackdropScopeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="216" SelectionChanged="BackdropControl_Changed" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblSpeedTitle" Text="Animasyon hızı" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="AnimSpeedCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="160" />
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,12" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="LblBlurTitle" Text="Windows 11 DWM bulanıklığı" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblBlurDesc" Text="Acrylic modu seçildiğinde Windows 11 DWM arka planını etkinleştirir" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                        <TextBlock x:Name="DwmCleanStatusText" Text="Statik Gaussian Blur + Dim etkin" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableDwmCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="LblMotionTitle" Text="Hareketi azalt" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblMotionDesc" Text="Windows erişilebilirlik tercihine ek olarak animasyonları kısaltır" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                        <TextBlock x:Name="WinMotionStatusText" Text="Windows animasyonları: Açık" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource InactiveBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ReduceMotionCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="LblParallaxTitle" Text="İnce fare paralaksı" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblParallaxDesc" Text="Command Space açıldığında 2-3 DIP yumuşak derinlik tepkisi" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableParallaxCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,14,0,0">
+                                    <ContentControl x:Name="WallpaperStudioHost" />
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 3. TEMALAR (IK4RUS Theme Studio) -->
+                            <StackPanel x:Name="PageThemes" Visibility="Collapsed">
+                                <settingsui:ThemeStudioView x:Name="ThemeStudio" />
+                            </StackPanel>
+
+                            <!-- 4. DYNAMIC CORE -->
+                            <StackPanel x:Name="PageCore" Visibility="Collapsed">
+                                <Border Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineFaintBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="14"
+                                        Padding="16,18,16,14"
+                                        Margin="0,4,0,18">
+                                    <StackPanel>
+                                        <Grid Height="54" HorizontalAlignment="Center">
+                                            <Border x:Name="PreviewCapsule" Width="194" Height="36" CornerRadius="15" Background="{DynamicResource CoreCapsuleBrush}" BorderBrush="{DynamicResource SpecularBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Grid>
+                                                    <Border Height="1" VerticalAlignment="Top" Margin="16,0" Background="{DynamicResource TopSheenBrush}" Opacity="0.6" />
+                                                    <Grid x:Name="PrevResting" Margin="14,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Viewbox Width="13" Height="13"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconIcarusMark}" Fill="#DCE1DC" /></Canvas></Viewbox>
+                                                        <controls:DotMatrixDisplay Grid.Column="1" Text="13:05" DotSize="1.75" DotSpacing="1.0" CharSpacing="3.4" LitBrush="{DynamicResource TextBrush}" ColonBrush="{DynamicResource AccentBrush}" UnlitBrush="{DynamicResource DotMatrixUnlitBrush}" RoundDots="True" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.7">
+                                                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" Margin="0,0,2.5,0" />
+                                                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" Margin="0,0,2.5,0" />
+                                                            <Ellipse Width="2.5" Height="2.5" Fill="{DynamicResource InactiveBrush}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <Grid x:Name="PrevHover" Margin="14,0,12,0" Visibility="Collapsed">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Viewbox Width="13" Height="13" Margin="0,0,10,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconIcarusMark}" Fill="{DynamicResource AccentBrush}" /></Canvas></Viewbox>
+                                                        <controls:DotMatrixDisplay Grid.Column="1" Text="13:05" DotSize="1.75" DotSpacing="1.0" CharSpacing="3.4" LitBrush="{DynamicResource TextBrush}" ColonBrush="{DynamicResource AccentBrush}" UnlitBrush="{DynamicResource DotMatrixUnlitBrush}" RoundDots="True" VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="PrevHoverDate" Grid.Column="2" Text="22 Ara, Sal" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" Margin="10,0" />
+                                                        <Viewbox Grid.Column="3" Width="13" Height="13"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4" /></Canvas></Viewbox>
+                                                    </Grid>
+                                                    <Grid x:Name="PrevNotif" Margin="14,0" Visibility="Collapsed">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="18" Height="18" CornerRadius="9" Background="{DynamicResource AccentWashStrongBrush}" Margin="0,0,9,0">
+                                                            <Viewbox Width="10" Height="10"><Canvas Width="16" Height="16"><Path Data="{StaticResource IconCheck}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" /></Canvas></Viewbox>
+                                                        </Border>
+                                                        <TextBlock x:Name="PrevNotifText" Grid.Column="1" Text="Ayarlar kaydedildi" FontFamily="{DynamicResource FontPrimary}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                            <Button x:Name="BtnPrevResting" Style="{StaticResource GhostButtonStyle}" Content="Normal" FontSize="11.5" Padding="10,4" Margin="2,0" Click="PreviewState_Click" Tag="resting" />
+                                            <Button x:Name="BtnPrevHover" Style="{StaticResource GhostButtonStyle}" Content="Üzerine gelindiğinde" FontSize="11.5" Padding="10,4" Margin="2,0" Click="PreviewState_Click" Tag="hover" />
+                                            <Button x:Name="BtnPrevNotif" Style="{StaticResource GhostButtonStyle}" Content="Bildirim" FontSize="11.5" Padding="10,4" Margin="2,0" Click="PreviewState_Click" Tag="notif" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblShowCoreTitle" Text="Dynamic Core'u göster" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblShowCoreDesc" Text="Seçili monitörün üstünde canlı saat ve hızlı erişim" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShowCoreCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Boyut profili (Küçük / Normal / Büyük)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="CoreSizePresetCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Yatay konum (Üst Sol / Orta / Sağ)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="CoreAnchorCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblPlacementTitle" Text="Monitör seçimi" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="PlacementCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" SelectionChanged="PlacementCombo_SelectionChanged" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblFsBehaviorTitle" Text="Tam ekran davranışı" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblFullscreenDesc" Text="Tam ekran uygulamalarda gizlenir" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="FullscreenBehaviorCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblTopOffsetTitle" Text="Ekran kenarına mesafe (DIP)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="TopOffsetSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="4" Maximum="40" Value="12" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="TopOffsetValueText" Grid.Column="2" Text="12" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Hover gecikmesi (ms)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="CoreHoverDelaySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="600" Value="140" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="CoreHoverDelayValueText" Grid.Column="2" Text="140ms" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblVolStepTitle" Text="Fare tekerleği ses adımı (%)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="VolumeStepSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="1" Maximum="10" Value="2" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="VolumeStepValueText" Grid.Column="2" Text="2%" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblNotifLenTitle" Text="Bildirim süresi (sn)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="NotifDurationSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="2000" Maximum="4000" Value="2600" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="NotifDurationValueText" Grid.Column="2" Text="2.6s" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Otomatik gizlenme (boşta küçülür/şeffaflaşır)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="CoreAutoHideCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Oyun modu (tam ekran D3D oyunlarda sıfır müdahale)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="CoreGameModeCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Orta tuş ile oynat / duraklat" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="CoreMiddleClickPlayCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                </Grid>
+
+                                <!-- Dynamic Core 3.0 Extended Modules, Clock Toggles & Mouse Gestures -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Dynamic Core 3.0 · Modüller, Saat ve Fare Eylemleri"
+                                                   FontFamily="{DynamicResource FontPrimary}"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextBrush}"
+                                                   Margin="0,0,0,10" />
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Görünüm modu (Minimal / Klasik / Genişletilmiş / Yüzer / Otomatik)" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CoreDisplayModeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Saat saniyelerini göster" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="CoreClockSecondsCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Kapsülde kısa tarihi göster" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="CoreClockDateCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Tam ekran oyunda başka monitöre taşı (çoklu monitör)" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="CoreGamingMoveOtherMonCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Fare tekerleği eylemi" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CoreWheelActionCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Orta tuş eylemi" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CoreMiddleActionCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Çift tıklama eylemi" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CoreDoubleClickActionCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Sağ tıklama eylemi" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CoreRightClickActionCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <TextBlock Text="Genişletilmiş şerit modül sırası (Yukarı / Aşağı ile sırala)"
+                                                   FontFamily="{DynamicResource FontPrimary}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource SecondaryBrush}"
+                                                   Margin="0,2,0,6" />
+                                        <ItemsControl x:Name="CoreExtendedSlotsList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="0,0,0,1" Padding="4,5">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                                            <Button Grid.Column="2" Style="{StaticResource GhostButtonStyle}" Content="↑" Width="24" Height="22" Padding="0" Margin="0,0,4,0" Tag="{Binding}" Click="CoreSlotMoveUp_Click" />
+                                                            <Button Grid.Column="3" Style="{StaticResource GhostButtonStyle}" Content="↓" Width="24" Height="22" Padding="0" Tag="{Binding}" Click="CoreSlotMoveDown_Click" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- V2.0 Stage 2: Notification Hub Settings Card -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock Text="Bildirim Merkezi (Notification Hub)"
+                                                           FontFamily="{DynamicResource FontPrimary}"
+                                                           FontSize="13.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock Text="Yerel bildirim geçmişi, Oyun/Odak sessiz kuyruğu ve isteğe bağlı Windows bildirim köprüsü"
+                                                           FontFamily="{DynamicResource FontPrimary}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SecondaryBrush}"
+                                                           Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Button x:Name="BtnOpenNotifHubFromSettings"
+                                                    DockPanel.Dock="Right"
+                                                    Style="{StaticResource AccentButtonStyle}"
+                                                    Content="Hub'ı Aç"
+                                                    FontSize="11"
+                                                    Padding="10,4"
+                                                    VerticalAlignment="Top"
+                                                    Click="BtnOpenNotifHubFromSettings_Click" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Yerel Bildirim Merkezi geçmişini etkinleştir" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableNotifHubCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Oyun modunda bildirimleri sessiz kuyruğa al" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="NotifHubQuietGamingCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Odak (Focus) modunda bildirimleri sessiz kuyruğa al" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="NotifHubQuietFocusCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Geçmiş saklama süresi (gün)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="NotifHubRetentionSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="1" Maximum="90" Value="14" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="NotifHubRetentionText" Grid.Column="2" Text="14g" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Maksimum bildirim sayısı" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="NotifHubMaxItemsSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="20" Maximum="1000" Value="200" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="NotifHubMaxItemsText" Grid.Column="2" Text="200" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,4,0,8" />
+
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,12,0">
+                                                <TextBlock Text="Resmi Windows UserNotificationListener köprüsü (isteğe bağlı)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="NotifHubBridgeDiagText"
+                                                           Text="Varsayılan KAPALI · MSIX/Sparse Package kimliği ve açık kullanıcı izni gerektirir."
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="EnableWinNotifBridgeCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 5. MEDYA -->
+                            <StackPanel x:Name="PageMedia" Visibility="Collapsed">
+                                <Grid Margin="0,4,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblCoreWidthTitle" Text="Müzik kapsül genişliği (DIP)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="CoreWidthSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="280" Maximum="360" Value="328" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="CoreWidthValueText" Grid.Column="2" Text="328" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblExpandedWidthTitle" Text="Genişletilmiş müzik oynatıcı genişliği" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="ExpandedWidthSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="440" Maximum="520" Value="476" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="ExpandedWidthValueText" Grid.Column="2" Text="476" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblAlbumColorTitle" Text="Albüm kapağı renk uyumu (Album Sync)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="LblAlbumColorDesc" Text="Şarkı değişiminde ~800 ms akıcı geçiş · kapsam Temalar sekmesinden de ayarlanır" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="UseAlbumColorCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblMusicClockTitle" Text="Müzik modunda saati göster" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ShowMusicClockCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,14" />
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblVizModeTitle" Text="Ses görselleştirici türü" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="VisualizerModeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblVizDensityTitle" Text="Görselleştirici bant sayısı" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="VizBandsSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="12" Maximum="24" Value="20" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="VizBandsValueText" Grid.Column="2" Text="20" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblVizFpsTitle" Text="Genişletilmiş FPS (WASAPI)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="VisualizerFpsCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="120" />
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblPauseIdleTitle" Text="Duraklatma sonrası bekleme (sn)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="PauseIdleSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="5" Maximum="120" Value="15" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="PauseIdleValueText" Grid.Column="2" Text="15s" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,16,0,0">
+                                    <ContentControl x:Name="VisualizerStudioHost" />
+                                </Border>
+
+                                <!-- V2.0 Stage 2: Audio Focus Settings Card (Opt-In, Delta-Safe Ducking) -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock Text="Audio Focus (Ses Odağı)"
+                                                           FontFamily="{DynamicResource FontPrimary}"
+                                                           FontSize="13.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock Text="Varsayılan KAPALI · Gerçek CoreAudio aktif ses sinyali kullanır; arama durumu uydurulmaz; manuel değişiklikleriniz asla ezilmez."
+                                                           FontFamily="{DynamicResource FontPrimary}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           MaxWidth="470"
+                                                           Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Button x:Name="BtnAudioFocusRestoreNow"
+                                                    DockPanel.Dock="Right"
+                                                    Style="{StaticResource SurfaceButtonStyle}"
+                                                    Content="Sesleri Geri Yükle"
+                                                    FontSize="10.5"
+                                                    Padding="9,4"
+                                                    VerticalAlignment="Top"
+                                                    Click="BtnAudioFocusRestoreNow_Click" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,2,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Audio Focus'u etkinleştir (isteğe bağlı)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableAudioFocusCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Öncelikli uygulama aktif ses ürettiğinde diğer uygulamaları otomatik kıs" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="AudioFocusAutoDuckCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Uygulama ses düzeylerini yerel olarak hatırla" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="AudioFocusRememberCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Ses kısma oranı (%10–90)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="AudioFocusReductionSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="10" Maximum="90" Value="55" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="AudioFocusReductionText" Grid.Column="2" Text="-55%" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Minimum kısık ses tabanı (%0–50)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="AudioFocusMinVolSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="0" Maximum="50" Value="8" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="AudioFocusMinVolText" Grid.Column="2" Text="8%" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <StackPanel Margin="0,0,0,8">
+                                            <TextBlock Text="Öncelikli uygulamalar (virgülle ayırın, ör: Discord, Teams, Zoom)" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="AudioFocusPriorityBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" FontSize="11.5" />
+                                        </StackPanel>
+
+                                        <StackPanel>
+                                            <TextBlock Text="Hariç tutulan uygulamalar (asla kısılmaz, ör: obs64, audacity)" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="AudioFocusExcludedBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" FontSize="11.5" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- V2.0 Stage 1: Lyrics Engine Settings Card -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock x:Name="LblLyricsCardTitle" Text="Şarkı Sözleri Motoru (Lyrics Engine)"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="LblLyricsCardDesc" Text="Gerçek GSMTC takibi · İsteğe bağlı anahtarsız LRCLIB istemcisi (varsayılan KAPALI) · Yerel .lrc desteği"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="470" />
+                                            </StackPanel>
+                                            <Button x:Name="BtnOpenLyricsFromSettings" DockPanel.Dock="Right" Style="{StaticResource SurfaceButtonStyle}" Content="Sözleri Aç" FontSize="10.5" Padding="9,4" VerticalAlignment="Top" Click="BtnOpenLyricsFromSettings_Click" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblEnableLyrics" Text="Lyrics Engine modülünü etkinleştir" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableLyricsModuleCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblShowLyricsCore" Text="Dynamic Core üzerinde aktif söz satırını göster" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="ShowLyricsInCoreCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock x:Name="LblEnableLrclib" Text="Çevrimiçi LRCLIB sorgusuna izin ver (varsayılan KAPALI)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="LblEnableLrclibDesc" Text="Kapalıyken hiçbir ağ isteği gönderilmez; yalnızca manuel .lrc ve yerel önbellek kullanılır." FontSize="11" Foreground="{DynamicResource SecondaryBrush}" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="EnableLrclibOnlineCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- V2.0 Stage 4: Screen Capture Studio, Recorder & Instant Replay Settings Card -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock x:Name="LblCaptureRecorderTitle" Text="Ekran Yakalama, Kaydedici &amp; Instant Replay"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="LblCaptureRecorderDesc" Text="Yalnızca açık kullanıcı tetiklemesi · Her zaman görünür kayıt göstergesi · Gizli kayıt asla yapılmaz"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="420" />
+                                            </StackPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                                <Button x:Name="BtnOpenCaptureFromSettings" Style="{StaticResource SurfaceButtonStyle}" Content="Capture" FontSize="10.5" Padding="9,4" Margin="0,0,6,0" Click="BtnOpenCaptureFromSettings_Click" />
+                                                <Button x:Name="BtnOpenRecorderFromSettings" Style="{StaticResource AccentButtonStyle}" Content="Recorder" FontSize="10.5" Padding="9,4" Click="BtnOpenRecorderFromSettings_Click" />
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblEnableCapture" Text="Screen Capture Studio etkin (kısayol: Alt+Shift+X · kalıcı sansür + yerel OCR)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableScreenCaptureCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblCaptureFormat" Text="Varsayılan ekran görüntüsü biçimi &amp; imleç" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <ComboBox x:Name="CaptureFormatCombo" Style="{StaticResource SurfaceComboBoxStyle}" Width="116" Margin="0,0,10,0" />
+                                                <CheckBox x:Name="CaptureIncludeCursorCheck" Content="İmleç" Foreground="{DynamicResource TextBrush}" FontSize="11.5" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,4,0,10" />
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblEnableRecorder" Text="Screen Recorder modülünü etkinleştir (Media Foundation H.264 + AAC)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableScreenRecorderCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblRecorderHwFps" Text="Donanım H.264 kodlama tercih et (AMD RX 6600 AMF / MFT) &amp; FPS" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <CheckBox x:Name="RecorderHwEncodeCheck" Style="{StaticResource ToggleSwitchStyle}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="RecorderFpsCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="78" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblRecorderSysAudio" Text="🔊 Sistem sesini dahil et (WASAPI Loopback · ayrı açık onay · varsayılan KAPALI)" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="RecorderSysAudioCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblRecorderMicAudio" Text="🎙 Mikrofonu dahil et (ayrı açık onay · varsayılan KAPALI)" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="RecorderMicAudioCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,2,0,10" />
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock x:Name="LblEnableReplay" Text="Instant Replay (varsayılan KAPALI · Alt+Shift+F10 ile kaydet)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="LblEnableReplayDesc" Text="Yalnızca açık onayla döngü tamponu tutar; aktifken Dynamic Core &amp; gösterge hapı her zaman görünür." FontSize="11" Foreground="{DynamicResource SecondaryBrush}" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="EnableInstantReplayCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblReplayDuration" Text="Instant Replay penceresi (15 / 30 / 60 / 120 sn)" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="ReplayDurationSettingsCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="58" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblReplayRamCap" Text="Replay RAM sınırı" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="ReplayRamCapSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="32" Maximum="512" Value="128" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="ReplayRamCapText" Grid.Column="2" Text="128 MB" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="58" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblReplayDiskCap" Text="Replay geçici disk tampon sınırı" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="ReplayDiskCapSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="64" Maximum="2048" Value="512" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="ReplayDiskCapText" Grid.Column="2" Text="512 MB" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 6. COMMAND SPACE -->
+                            <StackPanel x:Name="PageCommandSpace" Visibility="Collapsed">
+                                <Grid Margin="0,4,0,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblIndexedTitle" Text="İndekslenen uygulamalar" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="IndexedCountText" Text="0" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <Button x:Name="BtnClearRecent" Grid.Column="1" Style="{StaticResource SurfaceButtonStyle}" Content="Son kullanılanları temizle" Margin="0,0,8,0" Click="ClearRecent_Click" />
+                                    <Button x:Name="BtnReindex" Grid.Column="2" Style="{StaticResource SurfaceButtonStyle}" Content="Uygulamaları Yenile" Click="ReindexApps_Click" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="12,10" Margin="0,0,0,16">
+                                    <TextBlock Text="Command Space 2.0: Türkçe normalizasyon, yazım hatası toleransı, birim dönüştürme (100 cm to in), HEX/RGB renk önizleme (#B5F5A2) ve '>' hızlı komutları (&gt; tema, &gt; ses 35, &gt; workspace, &gt; shelf, &gt; pano). Rastgele shell komutu çalıştırılmaz."
+                                               FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                </Border>
+
+                                <TextBlock x:Name="LblCustomTitle" Text="Özel komutlar" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock x:Name="LblCustomDesc" Text="Sadece tanımlı uygulama, klasör veya URI hedefleri açılır" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,12" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="124" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CmdNameBox" Style="{StaticResource SurfaceTextBoxStyle}" Margin="0,0,6,0" ToolTip="Ad" />
+                                    <TextBox x:Name="CmdTargetBox" Grid.Column="1" Style="{StaticResource SurfaceTextBoxStyle}" Margin="0,0,6,0" ToolTip="Hedef yol veya URI" />
+                                    <TextBox x:Name="CmdArgsBox" Grid.Column="2" Style="{StaticResource SurfaceTextBoxStyle}" Margin="0,0,6,0" ToolTip="Parametre" />
+                                    <Button x:Name="BtnAddCustom" Grid.Column="3" Style="{StaticResource SurfaceButtonStyle}" Content="Ekle" Click="AddCustomCommand_Click" />
+                                </Grid>
+
+                                <ItemsControl x:Name="CustomCommandsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="0,0,0,1" Padding="4,9">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="124" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Target}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0" />
+                                                    <Button Grid.Column="2" Style="{StaticResource GhostButtonStyle}" Content="×" FontSize="14" Foreground="{DynamicResource ErrorBrush}" Width="26" Height="26" Padding="0" Tag="{Binding}" Click="RemoveCustomCommand_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,16,0,14" />
+
+                                <!-- Command Space 4.0 User-Editable Aliases -->
+                                <TextBlock Text="Hızlı Takma Adlar (Aliases)" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="Tek kelimeyle anında açılış (ör: cc, ws, tm, st, th, sm veya kendi kısayollarınız)" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,10" />
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="AliasKeyBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" Margin="0,0,6,0" ToolTip="Kısayol (ör: docs)" />
+                                    <TextBox x:Name="AliasTargetBox" Grid.Column="1" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" Margin="0,0,6,0" ToolTip="Hedef (ik4rus://, ms-settings:, https://, klasör/exe)" />
+                                    <Button x:Name="BtnAddAlias" Grid.Column="2" Style="{StaticResource SurfaceButtonStyle}" Content="Ekle" Click="AddUserAlias_Click" />
+                                </Grid>
+
+                                <ItemsControl x:Name="UserAliasesList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="0,0,0,1" Padding="4,7">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="100" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Key}" FontFamily="{StaticResource FontMono}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Target}" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0" />
+                                                    <Button Grid.Column="2" Style="{StaticResource GhostButtonStyle}" Content="×" FontSize="14" Foreground="{DynamicResource ErrorBrush}" Width="26" Height="26" Padding="0" Tag="{Binding}" Click="RemoveUserAlias_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- 7. SHELF -->
+                            <StackPanel x:Name="PageShelf" Visibility="Collapsed">
+                                <Grid Margin="0,6,0,16">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Shelf modülünü etkinleştir" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="Kapatıldığında arka planda sıfır kaynak tüketir · Varsayılan kısayol: Alt+Shift+S" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableShelfCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Ekran kenarı konumu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="ShelfEdgeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Raf boyutu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="ShelfSizePresetCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Dikey konum" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="ShelfAnchorCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Açılma davranışı" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="ShelfOpenBehaviorCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="210" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Dosya sürüklerken kenarda otomatik göster" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ShelfAutoShowCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Sabitlenen rafları yerel olarak hatırla (isteğe bağlı)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="Yalnızca dosya yolu referansları saklanır · dosyalar asla kopyalanmaz" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShelfPersistPinnedCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Geçici rafları da yeniden başlatmada hatırla" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ShelfPersistTempCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="14,10">
+                                    <TextBlock Text="Dosya güvenliği: Shelf dosyaları yalnızca referans olarak tutar. Listeden kaldırmak veya temizlemek orijinal dosyayı asla taşımaz ya da silmez."
+                                               FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                </Border>
+
+                                <!-- V2.0 Stage 1: Smart Download Manager Card -->
+                                <Border CornerRadius="12" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock x:Name="LblDownloadsCardTitle" Text="Smart Download Manager (Akıllı İndirme Yöneticisi)" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock x:Name="LblDownloadsCardDesc" Text="Olay tabanlı FileSystemWatcher · Güvenli ZIP çıkarıcı · İzinsiz dosya taşıma/silme/çalıştırma yapmaz" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="470" />
+                                            </StackPanel>
+                                            <Button x:Name="BtnOpenDownloadsFromSettings" DockPanel.Dock="Right" Style="{StaticResource SurfaceButtonStyle}" Content="İndirilenler" FontSize="10.5" Padding="9,4" VerticalAlignment="Top" Click="BtnOpenDownloadsFromSettings_Click" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblEnableDownloads" Text="Smart Download Manager modülünü etkinleştir" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableDownloadsCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="LblWatchKnownDownloads" Text="Windows İndirilenler (Known Folder) klasörünü olay tabanlı izle" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="DownloadsWatchKnownCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 8. CLIPBOARD -->
+                            <StackPanel x:Name="PageClipboard" Visibility="Collapsed">
+                                <Grid Margin="0,6,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Yerel pano geçmişini etkinleştir" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="Gizlilik nedeniyle varsayılan KAPALIDIR · Kısayol: Alt+V" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableClipboardCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Windows DPAPI ile şifreli yerel kalıcılık" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="İsteğe bağlı · kapalıyken geçmiş yalnızca RAM üzerinde tutulur" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ClipboardPersistCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Gizli mod (geçici olarak kaydı duraklat)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ClipboardIncognitoCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Bilinen parola, anahtar ve token kalıplarını otomatik ele" FontFamily="{DynamicResource FontPrimary}" FontSize="13" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="API anahtarları, JWT, PEM özel anahtarlar ve karmaşık parolalar kaydedilmez" FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ClipboardScreenSecretsCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Maksimum öğe sayısı" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="ClipboardMaxItemsSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="10" Maximum="500" Value="80" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="ClipboardMaxItemsText" Grid.Column="2" Text="80" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Saklama süresi (gün)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                    <Slider x:Name="ClipboardRetentionSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="1" Maximum="90" Value="7" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                    <TextBlock x:Name="ClipboardRetentionText" Grid.Column="2" Text="7g" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <StackPanel Margin="0,2,0,0">
+                                    <TextBlock Text="Hariç tutulan uygulamalar (virgülle ayırın)" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Text="Parola yöneticilerinden kopyalanan içerikler otomatik olarak atlanır" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,8" />
+                                    <TextBox x:Name="ClipboardExcludedAppsBox" Style="{StaticResource SurfaceTextBoxStyle}" FontFamily="{StaticResource FontMono}" FontSize="11.5" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- 9. QUICK PREVIEW -->
+                            <StackPanel x:Name="PageQuickPreview" Visibility="Collapsed">
+                                <Grid Margin="0,6,0,16">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Quick Preview modülünü etkinleştir" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="Explorer üzerinde seçili dosyayı Space ile önizle · kapalıyken klavye kancası kurulmaz" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableQuickPreviewCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Desteklenen Salt Okunur Biçimler" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6" />
+                                        <TextBlock Text="• Görseller: PNG, JPG, JPEG, BMP, GIF, WebP (zoom + çözünürlük)\n• Metin &amp; Kod: TXT, Markdown, JSON, kaynak kod dosyaları (asenkron 256 KB)\n• Belgeler &amp; Medya: PDF (salt okunur meta), MP3, WAV, MP4, Klasör özeti\n• Güvenlik: Space tuşu sistem genelinde veya adlandırma/arama sırasında engellenmez; hiçbir executable, makro veya harici script çalıştırılmaz."
+                                                   FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 10. WORKSPACES -->
+                            <StackPanel x:Name="PageWorkspaces" Visibility="Collapsed">
+                                <Grid Margin="0,6,0,16">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Workspaces modülünü etkinleştir" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="Çoklu monitör düzenlerini tek işlemle geri çağır · Kısayol: Alt+Shift+W" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableWorkspacesCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Hazır Şablonlar ve Güvenlik" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6" />
+                                        <TextBlock Text="• Şablonlar: DEVELOPER, GAMING, STUDY, CUSTOM + Mevcut Masaüstü Düzenini Kaydet\n• Görsel 3-Monitör eşleyici: uygulama kartlarını sürükleyerek Sol/Orta/Sağ monitöre atayın\n• Güvenlik: Açık uygulamalar yeniden kullanılır, kullanıcının açık pencereleri kapatılmaz, eksik monitörlerde birincil ekrana güvenli fallback uygulanır."
+                                                   FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,14,0,0">
+                                    <ContentControl x:Name="FocusStudioHost" />
+                                </Border>
+
+                                <!-- V2.0 Stage 3: App Switcher 2.0, Optional Standalone Dock & Universal PiP -->
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Left">
+                                                <TextBlock Text="App Switcher 2.0, Bağımsız Dock ve Universal PiP"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock Text="Ortak HWND izleyici · Windows Alt+Tab ve Explorer/görev çubuğu her zaman korunur"
+                                                           FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Button x:Name="BtnOpenSwitcherFromSettings" DockPanel.Dock="Right" Style="{StaticResource AccentButtonStyle}" Content="Switcher Aç" FontSize="11" Padding="10,4" VerticalAlignment="Top" Click="BtnOpenSwitcherFromSettings_Click" />
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="App Switcher 2.0 etkin (kısayol: Alt+Shift+Q · Windows Alt+Tab bozulmaz)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="EnableAppSwitcherCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Varsayılan gruplama" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="SwitcherGroupModeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,2,0,10" />
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock Text="İsteğe bağlı bağımsız IK4RUS Dock (varsayılan KAPALI)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock Text="Tamamen geri alınabilir · Explorer veya Windows görev çubuğunu kapatmaz" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="EnableStandaloneDockCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Dock ekran kenarı" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="DockEdgeCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Dock materyal stili" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="DockMaterialCombo" Grid.Column="1" Style="{StaticResource SurfaceComboBoxStyle}" Width="180" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Dock ikon boyutu (DIP)" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="DockIconSizeSlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="32" Maximum="64" Value="44" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="DockIconSizeText" Grid.Column="2" Text="44" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="İkon yakınlaştırma (Magnification) efekti" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="DockMagnificationCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Otomatik gizle (Auto-Hide) ve tam ekranda gizle" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <CheckBox x:Name="DockAutoHideCheck" Style="{StaticResource ToggleSwitchStyle}" Margin="0,0,8,0" ToolTip="Otomatik Gizle" />
+                                                <CheckBox x:Name="DockHideFullscreenCheck" Style="{StaticResource ToggleSwitchStyle}" ToolTip="Tam Ekranda Gizle" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Çalışan pencereleri Dock üzerinde göster" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <CheckBox x:Name="DockShowRunningCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,2,0,10" />
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock Text="Universal PiP (Güvenli DWM Canlı Küçük Resim)" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                <TextBlock Text="Kısayol: Alt+Shift+P · Kırpma, opaklık, click-through · kaynak uygulama değiştirilmez" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="EnableUniversalPipCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Varsayılan PiP opaklığı" FontSize="12.5" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <Slider x:Name="PipDefaultOpacitySlider" Grid.Column="1" Style="{StaticResource ThinSliderStyle}" Minimum="30" Maximum="100" Value="98" VerticalAlignment="Center" ValueChanged="SettingsSlider_ValueChanged" />
+                                            <TextBlock x:Name="PipDefaultOpacityText" Grid.Column="2" Text="98%" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Varsayılan En-Boy Kilidi · Her Zaman Üstte · Kenar Yapışma" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <CheckBox x:Name="PipAspectLockCheck" Style="{StaticResource ToggleSwitchStyle}" Margin="0,0,6,0" ToolTip="En-Boy Kilidi" />
+                                                <CheckBox x:Name="PipTopmostCheck" Style="{StaticResource ToggleSwitchStyle}" Margin="0,0,6,0" ToolTip="Her Zaman Üstte" />
+                                                <CheckBox x:Name="PipSnapEdgesCheck" Style="{StaticResource ToggleSwitchStyle}" ToolTip="Kenarlara Yapış" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 11. MONİTÖRLER -->
+                            <StackPanel x:Name="PageMonitors" Visibility="Collapsed">
+                                <TextBlock x:Name="LblMonitorsHint" Text="Dynamic Core için hedef monitörü seçmek üzere ekrana tıkla" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,14" />
+                                <Border Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" CornerRadius="14" Height="236" Margin="0,0,0,16">
+                                    <Canvas x:Name="MonitorGeometryCanvas" Width="556" Height="234" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True" />
+                                </Border>
+                                <ItemsControl x:Name="MonitorDetailsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="Transparent" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="0,0,0,1" Padding="4,10" Cursor="Hand" MouseLeftButtonUp="MonitorRow_Click">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding FriendlyName}" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                                            <Border Background="{DynamicResource AccentWashBrush}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" Visibility="{Binding CoreBadgeVisibility}">
+                                                                <TextBlock Text="Dynamic Core" FontFamily="{DynamicResource FontPrimary}" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding SecondaryMeta}" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource InactiveBrush}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding GeometryMono}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- 12. KISAYOLLAR (All 6 configurable hotkeys + Live Pre-Save Conflict Detection) -->
+                            <StackPanel x:Name="PageShortcuts" Visibility="Collapsed">
+                                <Border x:Name="HotkeyConflictBanner"
+                                        Visibility="Collapsed"
+                                        CornerRadius="10"
+                                        Padding="12,8"
+                                        Margin="0,2,0,14"
+                                        Background="{DynamicResource ElevatedBrush}"
+                                        BorderBrush="{DynamicResource ErrorBrush}"
+                                        BorderThickness="1">
+                                    <TextBlock x:Name="HotkeyConflictBannerText"
+                                               FontFamily="{DynamicResource FontPrimary}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource ErrorBrush}"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <Grid Margin="0,4,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblShortcutCmd" Text="Command Space kısayolu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="HotkeyStatusText" Text="Active (ALT+SPACE)" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="CmdModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="CmdKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblFallback" Text="Çakışma durumunda güvenli yedek kısayol ata" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="AllowFallbackCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,12" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblShortcutRepo" Text="Dynamic Core monitör değiştirme" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="RepositionStatusText" Text="ALT+SHIFT+R" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="RepoModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="RepoKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblShortcutCc" Text="Denetim Merkezi kısayolu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="ControlCenterHotkeyStatusText" Text="CTRL+ALT+SPACE" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="CcModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="CcKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,12" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Shelf kısayolu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="ShelfHotkeyStatusText" Text="ALT+SHIFT+S" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="ShelfModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="ShelfKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Clipboard kısayolu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="ClipboardHotkeyStatusText" Text="ALT+V" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="ClipModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="ClipKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Workspaces kısayolu" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="WorkspacesHotkeyStatusText" Text="ALT+SHIFT+W" FontFamily="{StaticResource FontMono}" FontSize="10.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="WsModCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="116" Margin="0,0,6,0" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                        <ComboBox x:Name="WsKeyCombo" Style="{StaticResource SurfaceComboBoxStyle}" FontFamily="{StaticResource FontMono}" Width="90" SelectionChanged="HotkeyCombo_SelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,12,0,12" />
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblV2ShortcutsHeader" Text="V2.0 Modül Kısayolları (Çakışma Korumalı · Windows Alt+Tab Asla Engellenmez)" FontFamily="{DynamicResource FontPrimary}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
+                                        <TextBlock x:Name="V2HotkeysSummaryText"
+                                                   Text="App Switcher 2.0: ALT+SHIFT+Q · Universal PiP: ALT+SHIFT+P · Capture Studio: ALT+SHIFT+X · Instant Replay: ALT+SHIFT+F10 · Bildirim Merkezi: ALT+SHIFT+N"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource SecondaryBrush}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 13. GİZLİLİK -->
+                            <StackPanel x:Name="PagePrivacy" Visibility="Collapsed">
+                                <Border CornerRadius="12" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="16,14" Margin="0,4,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Gizlilik ve Yerel Çalışma İlkeleri" FontFamily="{DynamicResource FontPrimary}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
+                                        <TextBlock Text="• %100 Yerel: Hiçbir kullanıcı verisi, pano içeriği, tema veya duvar kâğıdı ağ üzerinden gönderilmez.\n• Pano Gizliliği: Varsayılan KAPALIDIR. Etkinleştirilse bile hassas içerik işaretleri ve parola yöneticileri atlanır; isteğe bağlı kalıcılık Windows DPAPI ile şifrelenir; pano içerikleri asla loglanmaz.\n• Tema Güvenliği: JSON tema içe aktarma yalnızca doğrulanan veri alanlarını kabul eder; harici kod/XAML çalıştırılmaz.\n• Wallpaper Sync: Sürekli ekran görüntüsü almaz, yalnızca salt okunur duvar kâğıdı yolundan renk çıkarır.\n• Quick Preview: Yürütülebilir dosya, makro veya dış script çalıştırmaz."
+                                                   FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="PrivacyLiveSummary" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- 14. PERFORMANS -->
+                            <StackPanel x:Name="PagePerformance" Visibility="Collapsed">
+                                <Border CornerRadius="12" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="16,14" Margin="0,4,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Canlı Süreç Bellek ve Kaynak Ölçümü" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
+                                        <TextBlock x:Name="PerfMetricsText" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="Hedefler (Ryzen 5 5500 · RX 6600): Boşta CPU &lt;0.15%, RAM ideal &lt;180 MiB (&lt;220 MiB kabul edilebilir), kapalı modüller sıfır arka plan kaynağı tüketir."
+                                                   FontFamily="{DynamicResource FontPrimary}" FontSize="11" Foreground="{DynamicResource InactiveBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblCacheTitle" Text="Sınırlı simge önbelleği (LRU)" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="CacheStatsText" Text="0 / 128" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <Button x:Name="BtnClearCache" Grid.Column="1" Style="{StaticResource SurfaceButtonStyle}" Content="Önbelleği temizle" Click="ClearCache_Click" />
+                                </Grid>
+
+                                <Button Style="{StaticResource GhostButtonStyle}" Content="Metrikleri Yenile" HorizontalAlignment="Left" Padding="12,5" Click="BtnRefreshPerf_Click" />
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,14,0,0">
+                                    <ContentControl x:Name="SmartProfilesHost" />
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 15. GELİŞMİŞ -->
+                            <StackPanel x:Name="PageAdvanced" Visibility="Collapsed">
+                                <StackPanel Margin="0,6,0,16">
+                                    <TextBlock x:Name="LblConfigTitle" Text="Ayar dosyası" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock x:Name="ConfigPathText" Text="data\settings.json" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" Margin="0,5,0,12" />
+                                    <Button x:Name="BtnOpenFolder" Style="{StaticResource SurfaceButtonStyle}" Content="Veri klasörünü aç" HorizontalAlignment="Left" Click="OpenConfigFolder_Click" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,16" />
+
+                                <StackPanel Margin="0,0,0,16">
+                                    <TextBlock x:Name="LblDwmDiagTitle" Text="DWM arka plan tanılaması" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock x:Name="DwmStatusReadout" Text="—" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,0,0,16" />
+
+                                <TextBlock x:Name="LblSingleInstanceNote" Text="Tek örnek koruması: Etkin (sürüm bağımsız kimlik doğrulaması)" FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <TextBlock x:Name="LblPrivacyNote" Text="Taşınabilir çalışma · Windows kabuğu, kayıt defteri ve otomatik başlatma varsayılan olarak değiştirilmez." FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource InactiveBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                                <!-- Collapsible Settings 2.0 Backup, Reset & First-Run Onboarding -->
+                                <Expander x:Name="ExpSettingsBackup" Header="Yedekleme, Sıfırlama &amp; İlk Kurulum Şablonları" Foreground="{DynamicResource TextBrush}" IsExpanded="False" Margin="0,0,0,10">
+                                    <StackPanel Margin="8,8,0,4">
+                                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Button x:Name="BtnExportSettings" Style="{StaticResource SurfaceButtonStyle}" Content="Ayarları Dışa Aktar" Padding="10,5" Margin="0,0,6,6" Click="ExportSettingsJson_Click" />
+                                            <Button x:Name="BtnImportSettings" Style="{StaticResource SurfaceButtonStyle}" Content="Ayarları İçe Aktar" Padding="10,5" Margin="0,0,6,6" Click="ImportSettingsJson_Click" />
+                                            <Button x:Name="BtnResetDefaults" Style="{StaticResource GhostButtonStyle}" Content="Varsayılana Dön" Padding="10,5" Margin="0,0,6,6" Click="ResetSettingsDefaults_Click" />
+                                            <Button x:Name="BtnLaunchOnboarding" Style="{StaticResource AccentButtonStyle}" Content="Karşılama Sihirbazı (9 Adım)" Padding="10,5" Margin="0,0,0,6" Click="LaunchOnboardingWizard_Click" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Expander>
+
+                                <!-- Collapsible Opt-in Reversible Windows Integrations (HKCU only) -->
+                                <Expander x:Name="ExpWinIntegrations" Header="İsteğe Bağlı Windows Entegrasyonları (HKCU · Geri Alınabilir)" Foreground="{DynamicResource TextBrush}" IsExpanded="False">
+                                    <StackPanel Margin="8,8,0,4">
+                                        <CheckBox x:Name="ChkAutostart" Content="Windows ile otomatik başlat (isteğe bağlı)" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6" />
+                                        <CheckBox x:Name="ChkCtxShelf" Content="Sağ tık: IK4RUS Shelf'e ekle" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                        <CheckBox x:Name="ChkCtxPreview" Content="Sağ tık: IK4RUS ile önizle" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                        <CheckBox x:Name="ChkCtxWallpaper" Content="Sağ tık: Wallpaper olarak kullan" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                        <CheckBox x:Name="ChkCtxTheme" Content="Sağ tık: IK4RUS ile .iktheme aç" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource SurfaceButtonStyle}" Content="Entegrasyonları Uygula" Padding="10,5" Margin="0,0,6,0" Click="ApplyWinIntegrations_Click" />
+                                            <Button Style="{StaticResource GhostButtonStyle}" Content="Tümünü Geri Al" Padding="10,5" Click="RevertWinIntegrations_Click" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+
+                            <!-- 16. HAKKINDA (V0.3.5 Expanded Runtime Diagnostics) -->
+                            <StackPanel x:Name="PageAbout" Visibility="Collapsed" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                                    <Border Width="48" Height="48" CornerRadius="14" Background="{DynamicResource ElevatedBrush}" BorderBrush="{DynamicResource SpecularBorderBrush}" BorderThickness="1" Margin="0,0,16,0">
+                                        <Viewbox Width="22" Height="22">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource IconIcarusMark}" Fill="{DynamicResource AccentBrush}" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="IK4RUS Desktop" FontFamily="{DynamicResource FontPrimary}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock x:Name="AboutVersionText" Text="" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <TextBlock x:Name="LblAboutTagline" Text="Windows 11 için sakin, kişiselleştirilebilir ve yerel masaüstü deneyimi." FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,14" TextWrapping="Wrap" />
+
+                                <!-- Runtime Diagnostics Card -->
+                                <Border CornerRadius="12"
+                                        Background="{DynamicResource RecessedBrush}"
+                                        BorderBrush="{DynamicResource HairlineSubtleBrush}"
+                                        BorderThickness="1"
+                                        Padding="14,12"
+                                        Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Çalışma Zamanı ve Tanılama" FontFamily="{DynamicResource FontPrimary}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <Button Style="{StaticResource GhostButtonStyle}" Content="Yenile" FontSize="11.5" Padding="9,4" Margin="0,0,6,0" Click="AboutRefreshDiag_Click" />
+                                                <Button x:Name="BtnCopyDiagnostics" Style="{StaticResource AccentButtonStyle}" Content="Tanılama bilgilerini kopyala" FontSize="11.5" Padding="11,4" Click="AboutCopyDiagnostics_Click" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock x:Name="AboutBuildText" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="AboutExePathText" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="AboutPidUptimeText" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="AboutMonitorText" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+
+                                        <Border Height="1" Background="{DynamicResource HairlineFaintBrush}" Margin="0,8,0,8" />
+                                        <TextBlock Text="Kısayol Kayıt Durumları" FontFamily="{DynamicResource FontPrimary}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4" />
+                                        <TextBlock x:Name="AboutHotkeysDiagText" FontFamily="{StaticResource FontMono}" FontSize="11" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock x:Name="LblAboutFonts" Text="Tipografi: Inter &amp; JetBrains Mono (SIL OFL, yerel paket) · Özel 5x7 nokta matrisi" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="0,0,0,6" TextWrapping="Wrap" />
+                                <TextBlock x:Name="LblAboutLocal" Text="Veriler yalnızca yerel klasörde saklanır. Bulut veya telemetri yoktur." FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource InactiveBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- Footer Bar -->
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="0,1,0,0" Padding="26,0,22,0">
+                        <Grid>
+                            <TextBlock x:Name="SaveNoticeText" Text="" FontFamily="{DynamicResource FontPrimary}" FontSize="12" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="BtnClose" Style="{StaticResource GhostButtonStyle}" Content="Kapat" Padding="14,7" Margin="0,0,8,0" Click="CloseButton_Click" />
+                                <Button x:Name="BtnSave" Style="{StaticResource AccentButtonStyle}" Content="Kaydet" Padding="18,7" Click="SaveButton_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

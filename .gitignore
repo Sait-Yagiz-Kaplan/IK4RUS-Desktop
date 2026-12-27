@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+backups/
+.local_appdata/
+.dotnet/
+.nuget/
+*.user
+*.suo
+*.tmp
+_capture_settings.tmp.json

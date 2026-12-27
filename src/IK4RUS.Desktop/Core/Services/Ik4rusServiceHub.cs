@@ -1,0 +1,222 @@
+using IK4RUS.Desktop.Core.Audio;
+using IK4RUS.Desktop.Core.Capture;
+using IK4RUS.Desktop.Core.Downloads;
+using IK4RUS.Desktop.Core.Focus;
+using IK4RUS.Desktop.Core.Lyrics;
+using IK4RUS.Desktop.Core.Monitors;
+using IK4RUS.Desktop.Core.Notifications;
+using IK4RUS.Desktop.Core.Pip;
+using IK4RUS.Desktop.Core.Profiles;
+using IK4RUS.Desktop.Core.Recorder;
+using IK4RUS.Desktop.Core.Wallpaper;
+using IK4RUS.Desktop.Core.Widgets;
+using IK4RUS.Desktop.Core.Windows;
+using IK4RUS.Desktop.DesignSystem.Themes;
+using IK4RUS.Desktop.Settings;
+
+namespace IK4RUS.Desktop.Core.Services;
+
+/// <summary>
+/// Central lazy-initialized composition root uniting ALL 16 V1.0 centralized services (Section 4):
+/// 01. WidgetHostService
+/// 02. WidgetRegistry
+/// 03. WidgetLayoutService
+/// 04. WidgetRenderScheduler
+/// 05. DesktopIntegrationService
+/// 06. SharedTelemetryService
+/// 07. MediaSessionService
+/// 08. SharedAudioSpectrumService
+/// 09. WeatherService
+/// 10. CalendarService
+/// 11. FocusService
+/// 12. ProfileService
+/// 13. WallpaperService
+/// 14. ThemeManager / ThemeService
+/// 15. NotificationService
+/// 16. PerformanceService
+/// Guarantees lazy instantiation, unified health inspection, and deterministic reverse-order disposal.
+/// </summary>
+public sealed class Ik4rusServiceHub : IDisposable
+{
+    private readonly SettingsStore _settingsStore;
+    private readonly MonitorService _monitorService;
+    private readonly List<IIk4rusService> _createdServices = [];
+    private readonly object _gate = new();
+    private bool _disposed;
+
+    private PerformanceService? _performance;
+    private NotificationService? _notifications;
+    private DesktopIntegrationService? _desktopIntegration;
+    private WidgetRegistry? _widgetRegistry;
+    private WidgetLayoutService? _widgetLayout;
+    private WidgetRenderScheduler? _widgetRenderScheduler;
+    private WidgetHostService? _widgetHost;
+    private SharedTelemetryService? _telemetry;
+    private MediaSessionService? _media;
+    private SharedAudioSpectrumService? _spectrum;
+    private WeatherService? _weather;
+    private CalendarService? _calendar;
+    private FocusService? _focus;
+    private ProfileService? _profiles;
+    private WallpaperService? _wallpapers;
+    private VisualizerPresetService? _visualizerPresets;
+    private TaskListService? _tasks;
+    private StickyNotesService? _stickyNotes;
+    private CountdownStore? _countdowns;
+    private AppDockStore? _appDock;
+    private QuickFoldersStore? _quickFolders;
+    private TimerWidgetManager? _timers;
+    private WindowsAudioControlService? _audioControl;
+    private bool _ownsAudioControl;
+    private FocusOrchestrator? _focusOrchestrator;
+    private SmartProfileAutomationEngine? _profileAutomation;
+    private WallpaperStudioController? _wallpaperStudio;
+    private LyricsEngineService? _lyrics;
+    private DownloadManagerService? _downloads;
+    private AudioFocusService? _audioFocus;
+    private NotificationHubService? _notificationHub;
+    private WindowTrackerService? _windowTracker;
+    private UniversalPipService? _universalPip;
+    private ScreenCaptureService? _screenCapture;
+    private ScreenRecorderService? _screenRecorder;
+
+    public SettingsStore SettingsStore => _settingsStore;
+    public MonitorService MonitorService => _monitorService;
+    public ThemeManager ThemeManager => ThemeManager.Instance;
+
+    public PerformanceService Performance => GetOrCreate(ref _performance, () => new PerformanceService());
+    public NotificationService Notifications => GetOrCreate(ref _notifications, () => new NotificationService());
+    public DesktopIntegrationService DesktopIntegration => GetOrCreate(ref _desktopIntegration, () => new DesktopIntegrationService(_monitorService));
+    public WidgetRegistry WidgetRegistry => GetOrCreate(ref _widgetRegistry, () => new WidgetRegistry());
+    public WidgetLayoutService WidgetLayout => GetOrCreate(ref _widgetLayout, () => new WidgetLayoutService(_settingsStore.DataDirectory));
+    public WidgetRenderScheduler WidgetRenderScheduler => GetOrCreate(ref _widgetRenderScheduler, () => new WidgetRenderScheduler(Performance));
+    public WidgetHostService WidgetHost => GetOrCreate(ref _widgetHost, () => new WidgetHostService(WidgetRegistry, WidgetLayout, WidgetRenderScheduler));
+    public SharedTelemetryService Telemetry => GetOrCreate(ref _telemetry, () => new SharedTelemetryService(Performance));
+    public MediaSessionService Media => GetOrCreate(ref _media, () => new MediaSessionService());
+    public SharedAudioSpectrumService AudioSpectrum => GetOrCreate(ref _spectrum, () => new SharedAudioSpectrumService(Performance));
+    public WeatherService Weather => GetOrCreate(ref _weather, () => new WeatherService(_settingsStore.DataDirectory)
+    {
+        NetworkEnabled = _settingsStore.Current.EnableNetworkWeather
+    });
+    public CalendarService Calendar => GetOrCreate(ref _calendar, () => new CalendarService(_settingsStore.DataDirectory));
+    public FocusService Focus => GetOrCreate(ref _focus, () => new FocusService(_settingsStore.DataDirectory));
+    public ProfileService Profiles => GetOrCreate(ref _profiles, () => new ProfileService(_settingsStore.DataDirectory, Performance, Notifications));
+    public WallpaperService Wallpapers => GetOrCreate(ref _wallpapers, () => new WallpaperService(_settingsStore.DataDirectory, Performance));
+    public VisualizerPresetService VisualizerPresets => GetOrCreate(ref _visualizerPresets, () => new VisualizerPresetService(_settingsStore.DataDirectory));
+    public TaskListService Tasks => _tasks ??= new TaskListService(_settingsStore.DataDirectory);
+    public StickyNotesService StickyNotes => _stickyNotes ??= new StickyNotesService(_settingsStore.DataDirectory);
+    public CountdownStore Countdowns => _countdowns ??= new CountdownStore(_settingsStore.DataDirectory);
+    public AppDockStore AppDock => _appDock ??= new AppDockStore(_settingsStore.DataDirectory);
+    public QuickFoldersStore QuickFolders => _quickFolders ??= new QuickFoldersStore(_settingsStore.DataDirectory);
+    public TimerWidgetManager Timers => _timers ??= new TimerWidgetManager(_settingsStore.DataDirectory);
+    public WindowsAudioControlService AudioControl
+    {
+        get
+        {
+            if (_audioControl is not null) return _audioControl;
+            lock (_gate)
+            {
+                if (_audioControl is null)
+                {
+                    _audioControl = new WindowsAudioControlService();
+                    _audioControl.Start();
+                    _ownsAudioControl = true;
+                }
+                return _audioControl;
+            }
+        }
+    }
+    public FocusOrchestrator FocusOrchestrator => _focusOrchestrator ??= new FocusOrchestrator(Focus, Profiles, Notifications, Tasks);
+    public SmartProfileAutomationEngine ProfileAutomation => _profileAutomation ??= new SmartProfileAutomationEngine(Profiles, _settingsStore.DataDirectory);
+    public WallpaperStudioController WallpaperStudio => _wallpaperStudio ??= new WallpaperStudioController(Wallpapers, Performance, _settingsStore.DataDirectory);
+    public LyricsEngineService Lyrics => GetOrCreate(ref _lyrics, () =>
+    {
+        var svc = new LyricsEngineService(Media, _settingsStore.DataDirectory, maxDiskCacheEntries: _settingsStore.Current.LyricsCacheMaxEntries);
+        svc.Configure(_settingsStore.Current.EnableLrclibOnlineLookup, _settingsStore.Current.LyricsGlobalOffsetMs, _settingsStore.Current.LyricsCacheMaxEntries);
+        return svc;
+    });
+    public DownloadManagerService Downloads => GetOrCreate(ref _downloads, () => new DownloadManagerService(_settingsStore.DataDirectory, Notifications));
+    public AudioFocusService AudioFocus => GetOrCreate(ref _audioFocus, () => new AudioFocusService(new CoreAudioSessionBackend(AudioControl), _settingsStore.DataDirectory, Notifications));
+    public NotificationHubService NotificationHub => GetOrCreate(ref _notificationHub, () => new NotificationHubService(Notifications, _settingsStore.DataDirectory, Performance));
+    public WindowTrackerService WindowTracker => GetOrCreate(ref _windowTracker, () => new WindowTrackerService(_monitorService));
+    public UniversalPipService UniversalPip => GetOrCreate(ref _universalPip, () => new UniversalPipService(WindowTracker, _monitorService));
+    public ScreenCaptureService ScreenCapture => GetOrCreate(ref _screenCapture, () => new ScreenCaptureService(_monitorService, null, WindowTracker));
+    public ScreenRecorderService ScreenRecorder => GetOrCreate(ref _screenRecorder, () => new ScreenRecorderService(_monitorService, Notifications));
+
+    /// <summary>
+    /// Safe non-allocating Audio Focus status accessor so Control Center queries never
+    /// lazily initialize CoreAudio COM when Audio Focus is disabled.
+    /// </summary>
+    public AudioFocusStatus? TryGetAudioFocusStatus() => _audioFocus?.GetStatus();
+    public AudioFocusConfig? TryGetAudioFocusConfig() => _audioFocus?.Config;
+    public int NotificationHubUnreadCount => _notificationHub?.UnreadCount ?? 0;
+    public bool NotificationHubQuietActive => _notificationHub?.IsQuietModeActive ?? false;
+
+    public Ik4rusServiceHub(
+        SettingsStore settingsStore,
+        MonitorService monitorService,
+        WindowsAudioControlService? sharedAudioControl = null)
+    {
+        _settingsStore = settingsStore;
+        _monitorService = monitorService;
+        if (sharedAudioControl is not null)
+        {
+            _audioControl = sharedAudioControl;
+            _ownsAudioControl = false;
+        }
+    }
+
+    public int InitializedServiceCount
+    {
+        get { lock (_gate) return _createdServices.Count; }
+    }
+
+    public IReadOnlyList<ServiceHealthSnapshot> GetHealthReport()
+    {
+        lock (_gate)
+        {
+            return _createdServices.Select(s => s.GetHealthSnapshot()).ToList();
+        }
+    }
+
+    private T GetOrCreate<T>(ref T? field, Func<T> factory) where T : class, IIk4rusService
+    {
+        if (field is not null) return field;
+        lock (_gate)
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(Ik4rusServiceHub));
+            if (field is not null) return field;
+            var created = factory();
+            field = created;
+            _createdServices.Add(created);
+            return created;
+        }
+    }
+
+    public void Dispose()
+    {
+        List<IIk4rusService> toDispose;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            toDispose = [.. _createdServices];
+            _createdServices.Clear();
+        }
+
+        _focusOrchestrator?.Dispose();
+        _focusOrchestrator = null;
+        _wallpaperStudio?.Dispose();
+        _wallpaperStudio = null;
+        if (_ownsAudioControl && _audioControl is not null)
+        {
+            FaultIsolator.RunSafe("WindowsAudioControlService", () => _audioControl.Dispose());
+            _audioControl = null;
+        }
+        // Dispose in reverse creation order so dependents stop before foundational services
+        for (int i = toDispose.Count - 1; i >= 0; i--)
+        {
+            FaultIsolator.RunSafe(toDispose[i].ServiceId, () => toDispose[i].Dispose());
+        }
+    }
+}
