@@ -352,6 +352,16 @@ internal static class Program
         Run("V2.0.9d Stage5SettingsModuleEnableDisableAndV2ShortcutConflictChecks: Lyrics, Downloads, Capture, Recorder, Replay, Dock, Switcher, PiP toggles, strict OFF defaults, Settings search & V2 hotkey conflict detection", TestV20Dev6SettingsV2ModulesAndHotkeys);
         Run("V2.0.9e Stage5CrossModuleLocalizationTrEnAndThemeDpiConsistency: TR/EN live switching across V2 studios/indicators, Pistachio & Porcelain themes, Command Space V2 routes & zero silent defaults", TestV20Dev6Stage5LocalizationThemesAndIntegration);
 
+        // V3.0-DEV.1 Verification Suite (Desktop Layout Memory, Desktop Spaces, Workspace Memory, Shared Mouse Gestures & Quick Wheel; 100% synthetic/temp/offscreen fixtures ONLY!)
+        Run("V3.0.1a DesktopLayoutMemorySingleWindowDpiAndFallback: opt-in OFF default, exact match, reused-handle reject, dup-safe, negative-origin, monitor fallback & mixed-DPI clamping", V3Tests.TestV301aDesktopLayoutMemorySingleWindowDpiAndFallback);
+        Run("V3.0.1b DesktopLayoutMemoryMaximizedMultiWindowAndUndoSafety: 3 same-app + Maximized/Restorable, 0 unrelated touched, persisted reload without HWNDs, partial-fail undo retention", V3Tests.TestV301bDesktopLayoutMemoryMaximizedMultiWindowAndUndoSafety);
+        Run("V3.0.1c DesktopLayoutMemoryAppSwitcherIntegration: opt-in button visibility, save/restore/undo & notifications through AppSwitcherWindow", () => V3Tests.TestV301cAppSwitcherLayoutMemoryIntegration(EnsureWpfApplicationResources));
+        Run("V3.0.2 DesktopSpacesCrudSwitchUndoAndFaultIsolation: opt-in OFF default, CRUD, persistence, theme/widget/layout sync, switchback undo & fault isolation", V3Tests.TestV302DesktopSpacesCrudSwitchUndoAndFaultIsolation);
+        Run("V3.0.3 WorkspaceMemorySafetyExplicitConfirmAndStartupAdapter: allowlist blocks shells/scripts/UNC/traversal, dry-run preview, explicit confirm gate & injectable startup adapter", V3Tests.TestV303WorkspaceMemorySafetyExplicitConfirmAndStartupAdapter);
+        Run("V3.0.4 SharedMouseGestureEngineDpiSuppressionAndConflicts: 8-dir/diag/deadzone/DPI normalization, fullscreen/Gaming/app suppression, conflicts & app-specific precedence", V3Tests.TestV304SharedMouseGestureEngineDpiSuppressionAndConflicts);
+        Run("V3.0.5a QuickWheelPolarSubmenusProfilesAndMultiMonitorDpi: 4/6/8/12 wedge math, center cancel, nested submenus + back, app profiles & negative/4K mixed-DPI clamping", V3Tests.TestV305aQuickWheelPolarSubmenusProfilesAndMultiMonitorDpi);
+        Run("V3.0.5b QuickWheelSafetyVisualEditorSettingsAndRoutes: safe action/hotkey boundaries, 4/6/8/12 WPF dark/light render, Studio editor, Settings search & Command Space V3 routes", () => V3Tests.TestV305bQuickWheelSafetyVisualEditorSettingsAndRoutes(EnsureWpfApplicationResources));
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();
@@ -1406,9 +1416,9 @@ internal static class Program
 
     private static void TestStage1AssemblyVersionMetadata()
     {
-        Assert(AppVersionInfo.CurrentVersion >= new Version(2, 0, 0), $"Expected version >= 2.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V2.0-DEV.6", $"Expected DisplayVersion 'V2.0-DEV.6', got '{AppVersionInfo.DisplayVersion}'");
-        Assert(AppVersionInfo.ShortVersion == "2.0", $"Expected ShortVersion '2.0', got '{AppVersionInfo.ShortVersion}'");
+        Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.1", $"Expected DisplayVersion 'V3.0-DEV.1', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
         Assert(v03 == new Version(0, 3, 0) && l03 == "V0.3", $"SingleInstance V0.3 parse mismatch: {v03} / {l03}");
@@ -2181,8 +2191,8 @@ internal static class Program
     private static void TestV035VersionDiagnosticsAndMigration()
     {
         EnsureWpfApplicationResources();
-        Assert(AppVersionInfo.CurrentVersion >= new Version(2, 0, 0), $"Expected >= 2.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V2.0-DEV.6", $"Expected V2.0-DEV.6, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.1", $"Expected V3.0-DEV.1, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10660,9 +10670,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V2.0-DEV.6 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.6", StringComparison.OrdinalIgnoreCase),
-                $"Expected V2.0-DEV.6 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.1 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.1", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.1 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

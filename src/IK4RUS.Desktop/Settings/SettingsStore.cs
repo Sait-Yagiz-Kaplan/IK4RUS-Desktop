@@ -263,6 +263,11 @@ public sealed class SettingsStore
         s.CanvasGridStepDip = s.CanvasGridStepDip is 4 or 8 or 16 or 24 ? s.CanvasGridStepDip : 8;
         if (string.IsNullOrWhiteSpace(s.CanvasEditModifiers)) s.CanvasEditModifiers = "Alt+Shift";
         if (string.IsNullOrWhiteSpace(s.CanvasEditKey)) s.CanvasEditKey = "E";
+
+        // V3.0 schema v8 bounds
+        if (string.IsNullOrWhiteSpace(s.ActiveDesktopSpaceId)) s.ActiveDesktopSpaceId = "main";
+        s.QuickWheelWedgeCount = s.QuickWheelWedgeCount is 4 or 6 or 8 or 12 ? s.QuickWheelWedgeCount : 8;
+        if (string.IsNullOrWhiteSpace(s.QuickWheelActivationTrigger)) s.QuickWheelActivationTrigger = "MiddleButtonHold";
     }
 
     public bool ToggleFavorite(FavoriteEntry entry)

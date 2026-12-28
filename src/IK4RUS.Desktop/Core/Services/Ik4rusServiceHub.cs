@@ -2,15 +2,19 @@ using IK4RUS.Desktop.Core.Audio;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Downloads;
 using IK4RUS.Desktop.Core.Focus;
+using IK4RUS.Desktop.Core.Gestures;
 using IK4RUS.Desktop.Core.Lyrics;
 using IK4RUS.Desktop.Core.Monitors;
 using IK4RUS.Desktop.Core.Notifications;
 using IK4RUS.Desktop.Core.Pip;
 using IK4RUS.Desktop.Core.Profiles;
+using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Recorder;
+using IK4RUS.Desktop.Core.Spaces;
 using IK4RUS.Desktop.Core.Wallpaper;
 using IK4RUS.Desktop.Core.Widgets;
 using IK4RUS.Desktop.Core.Windows;
+using IK4RUS.Desktop.Core.Workspaces;
 using IK4RUS.Desktop.DesignSystem.Themes;
 using IK4RUS.Desktop.Settings;
 
@@ -79,6 +83,11 @@ public sealed class Ik4rusServiceHub : IDisposable
     private UniversalPipService? _universalPip;
     private ScreenCaptureService? _screenCapture;
     private ScreenRecorderService? _screenRecorder;
+    private DesktopLayoutMemoryService? _desktopLayoutMemory;
+    private DesktopSpacesService? _desktopSpaces;
+    private WorkspaceMemoryService? _workspaceMemory;
+    private MouseGestureService? _mouseGestures;
+    private QuickWheelService? _quickWheel;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -142,6 +151,33 @@ public sealed class Ik4rusServiceHub : IDisposable
     public UniversalPipService UniversalPip => GetOrCreate(ref _universalPip, () => new UniversalPipService(WindowTracker, _monitorService));
     public ScreenCaptureService ScreenCapture => GetOrCreate(ref _screenCapture, () => new ScreenCaptureService(_monitorService, null, WindowTracker));
     public ScreenRecorderService ScreenRecorder => GetOrCreate(ref _screenRecorder, () => new ScreenRecorderService(_monitorService, Notifications));
+
+    // V3.0 Lazy-Initialized Shared Services (strictly opt-in; zero background work when disabled)
+    public DesktopLayoutMemoryService DesktopLayoutMemory => GetOrCreate(ref _desktopLayoutMemory, () =>
+        new DesktopLayoutMemoryService(
+            _settingsStore.DataDirectory,
+            new Win32WindowLayoutBackend(WindowTracker, _monitorService),
+            () => _monitorService.GetMonitors().Select(LayoutMonitorInfo.FromMonitorInfoModel).ToList(),
+            enabled: _settingsStore.Current.EnableDesktopLayoutMemory));
+
+    public DesktopSpacesService DesktopSpaces => GetOrCreate(ref _desktopSpaces, () =>
+        new DesktopSpacesService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableDesktopSpaces));
+
+    public WorkspaceMemoryService WorkspaceMemory => GetOrCreate(ref _workspaceMemory, () =>
+    {
+        var svc = new WorkspaceMemoryService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableWorkspaceMemory);
+        svc.Configure(
+            enabled: _settingsStore.Current.EnableWorkspaceMemory,
+            requireExplicitConfirmation: _settingsStore.Current.WorkspaceMemoryRequireExplicitConfirm,
+            autoPromptOnStartup: _settingsStore.Current.WorkspaceMemoryAutoPromptStartup);
+        return svc;
+    });
+
+    public MouseGestureService MouseGestures => GetOrCreate(ref _mouseGestures, () =>
+        new MouseGestureService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableMouseGestures));
+
+    public QuickWheelService QuickWheel => GetOrCreate(ref _quickWheel, () =>
+        new QuickWheelService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableQuickWheel));
 
     /// <summary>
     /// Safe non-allocating Audio Focus status accessor so Control Center queries never

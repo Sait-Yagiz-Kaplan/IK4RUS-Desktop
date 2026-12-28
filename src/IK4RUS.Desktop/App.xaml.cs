@@ -888,11 +888,18 @@ public partial class App : System.Windows.Application
         if (!s.EnableAppSwitcher) return;
         if (_appSwitcherWindow is null)
         {
-            _appSwitcherWindow = new AppSwitcherWindow(_serviceHub.WindowTracker, _monitorService);
+            _appSwitcherWindow = new AppSwitcherWindow(
+                _serviceHub.WindowTracker,
+                _monitorService,
+                layoutMemory: _serviceHub.DesktopLayoutMemory);
             _appSwitcherWindow.PinToPipRequested += LaunchUniversalPipForWindow;
             _appSwitcherWindow.StatusNotificationRequested += msg => _dynamicCoreWindow?.ShowOperationNotification(msg);
             if (Enum.TryParse<SwitcherGroupMode>(s.AppSwitcherDefaultGroupMode, true, out var gm))
                 _appSwitcherWindow.SetGroupMode(gm);
+        }
+        else
+        {
+            _appSwitcherWindow.UpdateLayoutButtonVisibility();
         }
         _appSwitcherWindow.Configure(s.PanelOpacity, s.ReduceMotion);
         _appSwitcherWindow.Toggle(_monitorService.ResolveTargetMonitor("Cursor", string.Empty));
@@ -1860,6 +1867,47 @@ public partial class App : System.Windows.Application
         {
             OpenSettings("themes");
             return (true, string.Empty);
+        }
+
+        if (path == "settings/workspaces")
+        {
+            OpenSettings("workspaces");
+            return (true, string.Empty);
+        }
+
+        if (path == "settings/shortcuts")
+        {
+            OpenSettings("shortcuts");
+            return (true, string.Empty);
+        }
+
+        if (path == "layout/undo" && _serviceHub is not null)
+        {
+            var res = _serviceHub.DesktopLayoutMemory.UndoLastRestore();
+            string msg = !res.Enabled
+                ? (loc.IsTurkish ? "Masaüstü Düzen Hafızası kapalı" : "Desktop Layout Memory is disabled")
+                : (loc.IsTurkish ? $"Düzen geri alındı · {res.AppliedCount}/{res.PlannedCount}" : $"Layout undo · {res.AppliedCount}/{res.PlannedCount}");
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+            return (res.Enabled, msg);
+        }
+
+        if (path == "space/previous" && _serviceHub is not null && _settingsStore is not null)
+        {
+            var res = _serviceHub.DesktopSpaces.SwitchToPreviousSpace(
+                restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
+                applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+            if (res.Success)
+            {
+                _settingsStore.Update(st => st.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                string msg = loc.IsTurkish
+                    ? $"Masaüstü Alanı · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}"
+                    : $"Desktop Space · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}";
+                _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+                return (true, msg);
+            }
+            return (false, res.Warnings.FirstOrDefault() ?? "Desktop Spaces unavailable");
         }
 
         if (path.StartsWith("theme/", StringComparison.Ordinal))

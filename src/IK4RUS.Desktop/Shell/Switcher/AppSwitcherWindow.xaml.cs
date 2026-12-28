@@ -43,12 +43,14 @@ public partial class AppSwitcherWindow : Window
     public AppSwitcherWindow(
         WindowTrackerService tracker,
         MonitorService monitorService,
-        IDwmThumbnailBackend? dwmBackend = null)
+        IDwmThumbnailBackend? dwmBackend = null,
+        DesktopLayoutMemoryService? layoutMemory = null)
     {
         InitializeComponent();
         _tracker = tracker;
         _monitorService = monitorService;
         _dwmThumbnail = new DwmThumbnailSession(dwmBackend);
+        AttachLayoutMemory(layoutMemory);
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         ApplyLocalization();
     }
@@ -245,6 +247,8 @@ public partial class AppSwitcherWindow : Window
     private void ApplyLocalization()
     {
         bool tr = LocalizationService.Instance.IsTurkish;
+        LayoutButton.Content = tr ? "Düzenler ▾" : "Layouts ▾";
+        UpdateLayoutButtonVisibility();
         TitleText.Text = tr ? "Uygulama Değiştirici 2.0" : "App Switcher 2.0";
         AltTabSafeBadge.Text = tr ? "Windows Alt+Tab Korunur" : "Windows Alt+Tab Preserved";
         SearchPlaceholder.Text = tr
@@ -736,6 +740,7 @@ public partial class AppSwitcherWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        AttachLayoutMemory(null);
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
         _trackerSub?.Dispose();
         _trackerSub = null;

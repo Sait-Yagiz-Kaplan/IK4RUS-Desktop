@@ -74,6 +74,14 @@
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="LayoutButton"
+                                Style="{StaticResource SurfaceButtonStyle}"
+                                Content="Düzenler ▾"
+                                FontSize="11"
+                                Padding="9,4"
+                                Margin="0,0,6,0"
+                                Visibility="Collapsed"
+                                Click="LayoutMenu_Click" />
                         <Button x:Name="BtnRefresh"
                                 Style="{StaticResource GhostButtonStyle}"
                                 Content="↻"

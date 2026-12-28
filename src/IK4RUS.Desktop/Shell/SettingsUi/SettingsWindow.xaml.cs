@@ -22,6 +22,8 @@ using IK4RUS.Desktop.Settings;
 using IK4RUS.Desktop.Shell.Focus;
 using IK4RUS.Desktop.Shell.Onboarding;
 using IK4RUS.Desktop.Shell.Profiles;
+using IK4RUS.Desktop.Shell.QuickWheel;
+using IK4RUS.Desktop.Shell.Spaces;
 using IK4RUS.Desktop.Shell.VisualizerStudio;
 using IK4RUS.Desktop.Shell.Wallpaper;
 
@@ -67,6 +69,11 @@ public partial class SettingsWindow : Window
     private FocusStudioView? _focusStudioView;
     private SmartProfilesView? _smartProfilesView;
     private WallpaperStudioView? _wallpaperStudioView;
+    private V3WorkspaceSuiteView? _v3WorkspaceSuiteView;
+    private QuickWheelStudioView? _quickWheelStudioView;
+
+    public V3WorkspaceSuiteView? V3WorkspaceSuite => _v3WorkspaceSuiteView;
+    public QuickWheelStudioView? QuickWheelStudio => _quickWheelStudioView;
     private readonly ObservableCollection<CustomCommandEntry> _customCommands = [];
     private readonly ObservableCollection<CoreSlotItem> _coreSlots = [];
     private readonly ObservableCollection<UserAliasItem> _userAliases = [];
@@ -302,6 +309,53 @@ public partial class SettingsWindow : Window
                 NotificationRequested?.Invoke($"Wallpaper Studio · {cfg.Kind}");
             };
             WallpaperStudioHost.Content = _wallpaperStudioView;
+
+            _v3WorkspaceSuiteView = new V3WorkspaceSuiteView(
+                _serviceHub.DesktopLayoutMemory,
+                _serviceHub.DesktopSpaces,
+                _serviceHub.WorkspaceMemory);
+            _v3WorkspaceSuiteView.SettingsChanged += SyncV3SuiteToSettings;
+            _v3WorkspaceSuiteView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            _v3WorkspaceSuiteView.SwitchSpaceRequested += spaceId =>
+            {
+                var res = _serviceHub.DesktopSpaces.SwitchToSpace(
+                    spaceId,
+                    restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
+                    applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                    applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                if (res.Success)
+                {
+                    _settingsStore.Update(s => s.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                    _v3WorkspaceSuiteView.Refresh();
+                    SettingsApplied?.Invoke();
+                    NotificationRequested?.Invoke(LocalizationService.Instance.IsTurkish
+                        ? $"Masaüstü Alanı · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}"
+                        : $"Desktop Space · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}");
+                }
+            };
+            _v3WorkspaceSuiteView.PreviousSpaceRequested += () =>
+            {
+                var res = _serviceHub.DesktopSpaces.SwitchToPreviousSpace(
+                    restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
+                    applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                    applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                if (res.Success)
+                {
+                    _settingsStore.Update(s => s.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                    _v3WorkspaceSuiteView.Refresh();
+                    SettingsApplied?.Invoke();
+                }
+            };
+            V3WorkspaceSuiteHost.Content = _v3WorkspaceSuiteView;
+
+            _quickWheelStudioView = new QuickWheelStudioView(
+                _serviceHub.QuickWheel,
+                _serviceHub.MouseGestures);
+            _quickWheelStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _quickWheelStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            QuickWheelStudioHost.Content = _quickWheelStudioView;
         }
 
         LocalizationService.Instance.LanguageChanged += ApplyLocalizedTexts;
@@ -323,9 +377,9 @@ public partial class SettingsWindow : Window
             new("shelf", NavShelf, "shelf raf dosya surukle kenar referans alt+shift+s downloads indirilenler zip"),
             new("clipboard", NavClipboard, "clipboard pano gecmis dpapi sifreli gizli incognito parola haric tutma limit gun alt+v"),
             new("quick_preview", NavQuickPreview, "quick preview hizli onizleme explorer space pdf png mp4 klasor"),
-            new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail"),
+            new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail layout hafiza spaces alan desktop space workspace memory"),
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
-            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift"),
+            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
             new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600"),
             new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance"),
@@ -516,6 +570,12 @@ public partial class SettingsWindow : Window
         LblV2ShortcutsHeader.Text = tr
             ? "V2.0 Modül Kısayolları (Çakışma Korumalı · Windows Alt+Tab Asla Engellenmez)"
             : "V2.0 Module Shortcuts (Conflict-Checked · Windows Alt+Tab Always Preserved)";
+        LblV3WorkspacesHeader.Text = tr
+            ? "V3.0 · Masaüstü Düzen Hafızası, Alanlar ve Çalışma Alanı Hafızası"
+            : "V3.0 · Desktop Layout Memory, Desktop Spaces & Workspace Memory";
+        LblV3QuickWheelHeader.Text = tr
+            ? "V3.0 · Quick Wheel Görsel Düzenleyici & Paylaşımlı Fare Hareketleri"
+            : "V3.0 · Quick Wheel Visual Editor & Shared Mouse Gestures";
 
         RefreshPlacementOptions();
         RefreshV02Options();
@@ -1859,6 +1919,24 @@ public partial class SettingsWindow : Window
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Hide();
 
+    private void SyncV3SuiteToSettings()
+    {
+        if (_serviceHub is null) return;
+        _settingsStore.Update(s =>
+        {
+            s.EnableDesktopLayoutMemory = _serviceHub.DesktopLayoutMemory.IsEnabled;
+            s.EnableDesktopSpaces = _serviceHub.DesktopSpaces.IsEnabled;
+            s.ActiveDesktopSpaceId = _serviceHub.DesktopSpaces.ActiveSpaceId;
+            s.EnableWorkspaceMemory = _serviceHub.WorkspaceMemory.IsEnabled;
+            s.WorkspaceMemoryRequireExplicitConfirm = _serviceHub.WorkspaceMemory.RequireExplicitConfirmation;
+            s.WorkspaceMemoryAutoPromptStartup = _serviceHub.WorkspaceMemory.AutoPromptOnStartup;
+            s.EnableMouseGestures = _serviceHub.MouseGestures.IsEnabled;
+            s.EnableQuickWheel = _serviceHub.QuickWheel.IsEnabled;
+            s.QuickWheelActivationTrigger = _serviceHub.QuickWheel.GetConfig().ActivationTrigger.ToString();
+        });
+        SettingsApplied?.Invoke();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         LocalizationService.Instance.LanguageChanged -= ApplyLocalizedTexts;
@@ -1867,6 +1945,8 @@ public partial class SettingsWindow : Window
         _focusStudioView?.Dispose();
         _smartProfilesView?.Dispose();
         _wallpaperStudioView?.Dispose();
+        _v3WorkspaceSuiteView?.Dispose();
+        _quickWheelStudioView?.Dispose();
         base.OnClosed(e);
     }
 }

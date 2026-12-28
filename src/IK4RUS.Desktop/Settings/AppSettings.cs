@@ -279,6 +279,18 @@ public sealed class AppSettings
     public string InstantReplayModifiers { get; set; } = "Alt+Shift";
     public string InstantReplayKey { get; set; } = "F10";
 
+    // V3.0-DEV.1 Modules (STRICTLY opt-in OFF by default; independent toggles; zero background resources when disabled)
+    public bool EnableDesktopLayoutMemory { get; set; } = false;
+    public bool EnableDesktopSpaces { get; set; } = false;
+    public string ActiveDesktopSpaceId { get; set; } = "main";
+    public bool EnableWorkspaceMemory { get; set; } = false;
+    public bool WorkspaceMemoryRequireExplicitConfirm { get; set; } = true;
+    public bool WorkspaceMemoryAutoPromptStartup { get; set; } = false;
+    public bool EnableMouseGestures { get; set; } = false;
+    public bool EnableQuickWheel { get; set; } = false;
+    public int QuickWheelWedgeCount { get; set; } = 8; // 4 | 6 | 8 | 12
+    public string QuickWheelActivationTrigger { get; set; } = "MiddleButtonHold";
+
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];
     public List<RecentLaunchEntry> RecentLaunches { get; set; } = [];

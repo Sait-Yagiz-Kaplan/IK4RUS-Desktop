@@ -1546,6 +1546,14 @@
                                         </Grid>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- V3.0-DEV.1: Desktop Layout Memory, Desktop Spaces & Workspace Memory -->
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblV3WorkspacesHeader" Text="V3.0 · Masaüstü Düzen Hafızası, Alanlar ve Çalışma Alanı Hafızası" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
+                                        <ContentControl x:Name="V3WorkspaceSuiteHost" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- 11. MONİTÖRLER -->
@@ -1687,6 +1695,14 @@
                                                    FontSize="10.5"
                                                    Foreground="{DynamicResource SecondaryBrush}"
                                                    TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- V3.0-DEV.1: Quick Wheel Visual Editor & Preview + Shared Mouse Gestures -->
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblV3QuickWheelHeader" Text="V3.0 · Quick Wheel Görsel Düzenleyici &amp; Paylaşımlı Fare Hareketleri" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
+                                        <ContentControl x:Name="QuickWheelStudioHost" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

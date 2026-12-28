@@ -2,7 +2,7 @@
 
 A native, customizable Windows desktop experience built with C#, .NET 8, WPF and Windows APIs. Runs alongside Explorer instead of replacing the Windows shell.
 
-**Version: V2.0-DEV.6 (development preview, not a stable release).**
+**Version: V3.0-DEV.1 (development preview, not a stable release).**
 
 ## Features
 
@@ -15,6 +15,11 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
 - App Switcher, customizable Dock and live window Picture-in-Picture
 - Screen Capture Studio with annotation, redaction and local OCR
 - Screen Recorder and Instant Replay with optional audio
+- V3.0 opt-in modules (disabled by default):
+  - Desktop Layout Memory (3 quick slots + named persisted layouts, monitor fallback, mixed-DPI clamping, Normal/Maximized restorable bounds, bounded Undo)
+  - Desktop Spaces (independent widget/theme/window space coordination & switchback undo)
+  - Workspace Memory foundation (restart-safe snapshot capture, strict shell/script allowlist, explicit user restore confirmation, zero automatic startup mutation)
+  - Quick Wheel (4/6/8/12 radial wedges, center cancel, nested submenus, app profiles, visual editor & preview) & Shared Mouse Gestures engine
 
 ## Build
 
@@ -33,7 +38,7 @@ dotnet run --project tests/IK4RUS.Desktop.Tests/IK4RUS.Desktop.Tests.csproj -c R
 
 ## Development status
 
-The DEV.6 build recorded 160 passing automated checks, zero failures, two unavailable checks and one unverified check. Controlled fixtures are not proof of live desktop behavior. Normal-session hotkeys, real media and device integration, notification permission, protected screen capture, actual microphone/system audio and hardware video encoding require live validation. Per-application recording audio is not implemented. Do not treat this preview as a stable release.
+The V3.0-DEV.1 development preview preserves the V2.0-DEV.6 baseline (160 PASS) and adds automated synthetic/headless verification for Desktop Layout Memory, Desktop Spaces, Workspace Memory, Shared Mouse Gestures, and Quick Wheel (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, and `LIVE_TEST_PENDING.md`). Controlled fixtures are not proof of live desktop behavior. Normal-session hotkeys, live mouse/cursor gestures, multi-monitor window placement, startup opt-in registration, real media/device integration, notification permission, protected screen capture, actual microphone/system audio, and hardware video encoding require live validation. Do not treat this preview as a stable release.
 
 ## Privacy
 
