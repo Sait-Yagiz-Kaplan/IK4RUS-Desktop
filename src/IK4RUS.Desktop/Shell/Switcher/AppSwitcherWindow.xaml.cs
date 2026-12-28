@@ -245,6 +245,7 @@ public partial class AppSwitcherWindow : Window
     private void ApplyLocalization()
     {
         bool tr = LocalizationService.Instance.IsTurkish;
+        LayoutButton.Content = tr ? "Düzenler ▾" : "Layouts ▾";
         TitleText.Text = tr ? "Uygulama Değiştirici 2.0" : "App Switcher 2.0";
         AltTabSafeBadge.Text = tr ? "Windows Alt+Tab Korunur" : "Windows Alt+Tab Preserved";
         SearchPlaceholder.Text = tr

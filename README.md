@@ -4,6 +4,14 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
 
 **Version: V2.0-DEV.6 (development preview, not a stable release).**
 
+## V3 experiment — session layouts
+
+Open App Switcher → Layouts (Düzenler). Save up to three sets of window positions and sizes across all monitors, including windows outside the current search. Slots live in this switcher instance only. Use Restore to request moves, then Undo to return the last batch. Existing slots can be overwritten. No new global shortcuts or background polling.
+
+Only matching normal windows participate. Minimized, maximized, protected, missing and IK4RUS windows are skipped. No app is relaunched. Targets are clamped to the current work area by display device name. Windows can renumber devices after reconnects. Apps may reject or adjust asynchronous moves, particularly with different DPI or elevated permissions. The count reports accepted requests.
+
+Run `dotnet run --project tests/LayoutMemoryChecks` for planner checks. On Windows, save two normal windows on separate monitors, swap them, restore and undo. Repeat with one window minimized and one screen disconnected. Verify focus, taskbar clearance and behavior at mixed DPI. This branch retains the V2 base version until release validation.
+
 ## Features
 
 - Command Space app launcher, search, quick commands and calculator
