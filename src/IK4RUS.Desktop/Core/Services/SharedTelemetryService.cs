@@ -17,7 +17,8 @@ public sealed class SharedTelemetryService : IIk4rusService
     private sealed record SubscriberEntry(
         string SubscriberId,
         Action<SystemTelemetrySnapshot> Handler,
-        TimeSpan PreferredInterval);
+        TimeSpan PreferredInterval,
+        bool AllowDuringGamingSuppression);
 
     private readonly object _lifecycleGate = new();
     private readonly ConcurrentDictionary<string, SubscriberEntry> _subscribers = new(StringComparer.Ordinal);
@@ -58,7 +59,8 @@ public sealed class SharedTelemetryService : IIk4rusService
         string subscriberId,
         Action<SystemTelemetrySnapshot> handler,
         TimeSpan? preferredInterval = null,
-        bool emitLatestImmediately = true)
+        bool emitLatestImmediately = true,
+        bool allowDuringGamingSuppression = false)
     {
         if (_state == ServiceLifecycleState.Disposed)
             throw new ObjectDisposedException(nameof(SharedTelemetryService));
@@ -68,7 +70,7 @@ public sealed class SharedTelemetryService : IIk4rusService
             ? TimeSpan.FromMilliseconds(Math.Clamp(preferredInterval.Value.TotalMilliseconds, 500, 10000))
             : TimeSpan.FromSeconds(1);
 
-        var entry = new SubscriberEntry(subscriberId, handler, interval);
+        var entry = new SubscriberEntry(subscriberId, handler, interval, allowDuringGamingSuppression);
         _subscribers[key] = entry;
 
         if (emitLatestImmediately && LatestSnapshot is { } latest)
@@ -174,39 +176,75 @@ public sealed class SharedTelemetryService : IIk4rusService
 
     private void OnPerformancePolicyChanged(PerformancePolicySnapshot policy)
     {
-        if (policy.ShouldPauseTelemetry)
+        if (ShouldPauseForCurrentPolicy(policy))
             Pause();
         else
             Resume();
     }
 
+    private bool ShouldPauseForCurrentPolicy(PerformancePolicySnapshot? policy)
+    {
+        if (policy is null) return false;
+        // Screen-off / locked ALWAYS pauses all hardware telemetry unconditionally
+        if (policy.IsScreenOffOrLocked) return true;
+        if (!policy.IsGamingSuppressionActive) return false;
+
+        // During Gaming Mode, pause unless at least one subscriber explicitly opted into gaming visibility
+        foreach (var sub in _subscribers.Values)
+        {
+            if (sub.AllowDuringGamingSuppression)
+                return false;
+        }
+        return true;
+    }
+
     private void EvaluateAutoLifecycle()
     {
-        bool shouldPause = _paused || (_performanceService?.CurrentPolicy.ShouldPauseTelemetry ?? false);
+        var policy = _performanceService?.CurrentPolicy;
+        bool shouldPauseByPolicy = ShouldPauseForCurrentPolicy(policy);
         if (_subscribers.IsEmpty)
         {
             Stop();
         }
-        else if (shouldPause)
+        else if (shouldPauseByPolicy)
         {
             Pause();
         }
         else
         {
-            Start();
+            lock (_lifecycleGate)
+            {
+                if (_state == ServiceLifecycleState.Disposed) return;
+                if (_paused && !shouldPauseByPolicy && (policy?.IsGamingSuppressionActive == true))
+                    _paused = false;
+            }
+            if (_paused)
+                Pause();
+            else
+                Start();
         }
     }
 
     private TimeSpan ComputeEffectiveInterval()
     {
-        double fastestMs = 3000.0;
+        bool gamingActive = _performanceService?.CurrentPolicy.IsGamingSuppressionActive ?? false;
+        double fastestMs = 5000.0;
+        bool foundEligible = false;
         foreach (var sub in _subscribers.Values)
         {
+            if (gamingActive && !sub.AllowDuringGamingSuppression) continue;
+            foundEligible = true;
             if (sub.PreferredInterval.TotalMilliseconds < fastestMs)
                 fastestMs = sub.PreferredInterval.TotalMilliseconds;
         }
+        if (!foundEligible) fastestMs = 3000.0;
 
         int floorMs = _performanceService?.CurrentPolicy.TelemetryMinIntervalMs ?? 1000;
+        if (gamingActive)
+        {
+            // Honor explicit user overlay refresh rate (min 500ms) rather than Eco's 3000ms floor when gaming-opted-in
+            floorMs = 500;
+        }
         return TimeSpan.FromMilliseconds(Math.Max(floorMs, fastestMs));
     }
 
@@ -248,10 +286,13 @@ public sealed class SharedTelemetryService : IIk4rusService
 
     private void BroadcastSnapshot(SystemTelemetrySnapshot snap)
     {
+        bool gamingActive = _performanceService?.CurrentPolicy.IsGamingSuppressionActive ?? false;
         // Zero-LINQ allocation fan-out directly over ConcurrentDictionary
         foreach (var kv in _subscribers)
         {
             var sub = kv.Value;
+            if (gamingActive && !sub.AllowDuringGamingSuppression)
+                continue;
             FaultIsolator.RunSafe(sub.SubscriberId, () => sub.Handler(snap), RecordSubscriberFault);
         }
     }

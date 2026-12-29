@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using IK4RUS.Desktop.Core.Services;
 using IK4RUS.Desktop.Core.SystemInfo;
 using IK4RUS.Desktop.Localization;
 
@@ -8,15 +9,19 @@ namespace IK4RUS.Desktop.Shell.ControlCenter;
 
 /// <summary>
 /// Expandable System Monitor view hosted inside Control Center.
-/// - Strictly starts 1Hz polling ONLY when expanded & visible, and stops completely when collapsed/closed.
+/// - Strictly starts polling ONLY when expanded &amp; visible, and stops completely when collapsed/closed.
+/// - Supports sharing the centralized SharedTelemetryService (zero double polling with Widgets / Dynamic Core / Performance Overlay)
+///   as well as direct SystemMonitorService injection for standalone tests.
 /// - Supports full 0..100% (1-, 2-, and 3-digit) DotMatrix rendering without clipping.
 /// - Displays true system-wide dedicated VRAM (used / total / available / %) or honest Unavailable.
 /// - Moves technical missing-sensor explanations cleanly to tooltips.
 /// </summary>
 public partial class SystemMonitorView : UserControl, IDisposable
 {
-    private readonly SystemMonitorService _service;
-    private readonly DispatcherTimer _pollTimer;
+    private readonly SystemMonitorService? _service;
+    private readonly SharedTelemetryService? _sharedTelemetry;
+    private readonly DispatcherTimer? _pollTimer;
+    private IDisposable? _sharedSub;
     private bool _isPolling;
     private bool _disposed;
     private double _lastVramRatio;
@@ -24,6 +29,7 @@ public partial class SystemMonitorView : UserControl, IDisposable
     private double _lastDiskRatio;
 
     public bool IsPolling => _isPolling;
+    public bool UsesSharedTelemetry => _sharedTelemetry is not null;
     public string DisplayedCpuMatrixText => CpuMatrix.Text;
     public string DisplayedGpuMatrixText => GpuMatrix.Text;
     public string DisplayedVramText => VramValueText.Text;
@@ -47,6 +53,19 @@ public partial class SystemMonitorView : UserControl, IDisposable
         RefreshLocalizedLabels();
     }
 
+    public SystemMonitorView(SharedTelemetryService sharedTelemetry)
+    {
+        InitializeComponent();
+        _sharedTelemetry = sharedTelemetry;
+
+        VramTrackHost.SizeChanged += (_, _) => UpdateProgressBars();
+        RamTrackHost.SizeChanged += (_, _) => UpdateProgressBars();
+        DiskTrackHost.SizeChanged += (_, _) => UpdateProgressBars();
+
+        LocalizationService.Instance.LanguageChanged += RefreshLocalizedLabels;
+        RefreshLocalizedLabels();
+    }
+
     public void RefreshLocalizedLabels()
     {
         var loc = LocalizationService.Instance;
@@ -59,16 +78,41 @@ public partial class SystemMonitorView : UserControl, IDisposable
 
     public void SetPollingActive(bool active)
     {
-        if (active == _isPolling) return;
+        if (_disposed || active == _isPolling) return;
         _isPolling = active;
+        if (_sharedTelemetry is not null)
+        {
+            if (active)
+            {
+                if (_sharedTelemetry.State != ServiceLifecycleState.Disposed)
+                {
+                    _sharedSub ??= _sharedTelemetry.Subscribe(
+                        "control-center-sysmon",
+                        snap =>
+                        {
+                            if (!_disposed && !Dispatcher.HasShutdownStarted)
+                                Dispatcher.BeginInvoke(() => { if (!_disposed) ApplySnapshot(snap); });
+                        },
+                        preferredInterval: TimeSpan.FromSeconds(1),
+                        emitLatestImmediately: true);
+                }
+            }
+            else
+            {
+                _sharedSub?.Dispose();
+                _sharedSub = null;
+            }
+            return;
+        }
+
         if (active)
         {
             SampleAndRender();
-            _pollTimer.Start();
+            _pollTimer?.Start();
         }
         else
         {
-            _pollTimer.Stop();
+            _pollTimer?.Stop();
         }
     }
 
@@ -197,6 +241,7 @@ public partial class SystemMonitorView : UserControl, IDisposable
 
     private void SampleAndRender()
     {
+        if (_service is null) return;
         try
         {
             var snap = _service.SampleOnce();
@@ -222,7 +267,9 @@ public partial class SystemMonitorView : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         _isPolling = false;
-        _pollTimer.Stop();
+        _pollTimer?.Stop();
+        _sharedSub?.Dispose();
+        _sharedSub = null;
         LocalizationService.Instance.LanguageChanged -= RefreshLocalizedLabels;
     }
 }

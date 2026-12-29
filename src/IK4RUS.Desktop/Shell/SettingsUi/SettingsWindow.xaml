@@ -1758,10 +1758,17 @@
                                 <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="10" Margin="0,12,0,0">
                                     <ContentControl x:Name="GamingModeStudioHost" />
                                 </Border>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="10" Margin="0,12,0,0">
+                                    <ContentControl x:Name="PerformanceOverlayStudioHost" />
+                                </Border>
                             </StackPanel>
 
                             <!-- 15. GELİŞMİŞ -->
                             <StackPanel x:Name="PageAdvanced" Visibility="Collapsed">
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="10" Margin="0,4,0,14">
+                                    <ContentControl x:Name="AutomationStudioHost" />
+                                </Border>
                                 <StackPanel Margin="0,6,0,16">
                                     <TextBlock x:Name="LblConfigTitle" Text="Ayar dosyası" FontFamily="{DynamicResource FontPrimary}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
                                     <TextBlock x:Name="ConfigPathText" Text="data\settings.json" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" Margin="0,5,0,12" />

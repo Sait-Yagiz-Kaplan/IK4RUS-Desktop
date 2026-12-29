@@ -312,6 +312,12 @@ public sealed class AppSettings
     public bool EnableSmartFolders { get; set; } = false;
     public bool SmartFoldersEnableWatching { get; set; } = false;
 
+    // V3.0-DEV.5 Modules (STRICTLY opt-in OFF by default; lazy; zero background resources when disabled)
+    public bool EnableAutomationStudio { get; set; } = false;
+    public bool EnablePerformanceOverlay { get; set; } = false;
+    public bool PerformanceOverlayClickThrough { get; set; } = false;
+    public string PerformanceOverlayGamingBehavior { get; set; } = "SuspendOverlay";
+
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];
     public List<RecentLaunchEntry> RecentLaunches { get; set; } = [];

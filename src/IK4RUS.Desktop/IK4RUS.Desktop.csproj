@@ -11,11 +11,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>IK4RUS.Desktop</AssemblyName>
     <RootNamespace>IK4RUS.Desktop</RootNamespace>
-    <Version>3.0.0-dev.4</Version>
+    <Version>3.0.0-dev.5</Version>
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
     <FileVersion>3.0.0.0</FileVersion>
     <Product>IK4RUS Desktop</Product>
-    <Description>IK4RUS Desktop V3.0-DEV.4 — Window Peek, Universal Preview, Smart Folders &amp; Protected Capture Fail-Closed Hardening</Description>
+    <Description>IK4RUS Desktop V3.0-DEV.5 — Automation Studio, Performance Overlay &amp; DEV.1-4 Integration Hardening</Description>
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))=/ik4rus-v3</PathMap>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416;WFAC010</NoWarn>

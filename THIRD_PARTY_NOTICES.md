@@ -1,6 +1,6 @@
-# Third-Party Notices & Attributions — IK4RUS Desktop V2.0
+# Third-Party Notices & Attributions — IK4RUS Desktop V3.0-DEV.5
 
-IK4RUS Desktop V2.0 is built natively on **.NET 8 / WPF / Windows 11 APIs** with **zero bundled third-party binaries**, **zero kernel drivers**, **zero DLL injection**, and **zero Electron/browser runtimes**.
+IK4RUS Desktop V3.0-DEV.5 is built natively on **.NET 8 / WPF / Windows 11 APIs** with **zero bundled third-party binaries**, **zero kernel drivers**, **zero DLL injection**, **zero game hooks**, and **zero Electron/browser runtimes**. No additional third-party packages or binaries were introduced in V3.0-DEV.1 through V3.0-DEV.5.
 
 Full per-stage open-source license verification and honest provenance records are maintained in [`OSS_PROVENANCE.md`](OSS_PROVENANCE.md).
 

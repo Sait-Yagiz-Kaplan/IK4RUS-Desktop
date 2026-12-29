@@ -385,6 +385,14 @@ internal static class Program
         Run("V3.0.20 SmartFoldersDurableUndoConflictsWatchingAndPersistence: restart-safe durable journal, conflict-aware undo (refuses modified file & occupied target), partial undo retry & opt-in preview-only FSW watcher", V3Tests.TestV3020SmartFoldersDurableUndoConflictsWatchingAndPersistence);
         Run("V3.0.21 Dev4SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals: OFF defaults, lazy hub, WindowPeek/UniversalPreview/SmartFolders Studios E2E, TR/EN, Settings search, Command Space routes & Dark/Light offscreen render", () => V3Tests.TestV3021Dev4SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals(EnsureWpfApplicationResources));
 
+        // V3.0-DEV.5 Verification Suite (Automation Studio #14, Performance Overlay #15 & DEV.1-4 Integration Fixes; 100% synthetic/fixture/offscreen ONLY!)
+        Run("V3.0.22 AutomationStudioValidationImportRuleVersionAndDesktopAuth: OFF default, allowlist/shell/URL reject, strict JSON import, version-bound desktop authorization & auto-revoke on edit", V3Tests.TestV3022AutomationStudioValidationImportRuleVersionAndDesktopAuth);
+        Run("V3.0.23 AutomationStudioTriggersConditionsGuardsSuppressionUndoAndCancel: local triggers, conditions, time window, dry-run, self-event suppression, cooldown, LIFO undo, cancel & persistence", V3Tests.TestV3023AutomationStudioTriggersConditionsGuardsSuppressionUndoAndCancel);
+        Run("V3.0.24 PerformanceOverlaySharedTelemetryFpsHonestyUnitsAndHistory: OFF default, single shared telemetry sub, honest FPS scope (never WPF UI as game FPS), units & bounded history", V3Tests.TestV3024PerformanceOverlaySharedTelemetryFpsHonestyUnitsAndHistory);
+        Run("V3.0.25 PerformanceOverlayMultiMonitorDpiGamingModeAndClickThrough: negative-origin 150%-DPI clamp, monitor fallback, Suspend/Throttle/Keep Gaming choices, screen-off suspend, reversible click-through & Dark/Light render", () => V3Tests.TestV3025PerformanceOverlayMultiMonitorDpiGamingModeAndClickThrough(EnsureWpfApplicationResources));
+        Run("V3.0.26 Dev1ToDev4IntegrationDefectFixesVerification: UniversalPreviewStudioView no-leak reload, WindowPeek lock-free suppression callbacks, WindowPeek hotkey conflict & shared Control Center telemetry", () => V3Tests.TestV3026Dev1ToDev4IntegrationDefectFixesVerification(EnsureWpfApplicationResources));
+        Run("V3.0.27 Dev5SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals: OFF defaults, lazy hub, 16-tab Settings hosting, TR/EN, dry-run UI, Command Space routes & Dark/Light offscreen renders", () => V3Tests.TestV3027Dev5SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals(EnsureWpfApplicationResources));
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();
@@ -1440,7 +1448,7 @@ internal static class Program
     private static void TestStage1AssemblyVersionMetadata()
     {
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.4", $"Expected DisplayVersion 'V3.0-DEV.4', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.5", $"Expected DisplayVersion 'V3.0-DEV.5', got '{AppVersionInfo.DisplayVersion}'");
         Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
@@ -2215,7 +2223,7 @@ internal static class Program
     {
         EnsureWpfApplicationResources();
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.4", $"Expected V3.0-DEV.4, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.5", $"Expected V3.0-DEV.5, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10693,9 +10701,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V3.0-DEV.4 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.4", StringComparison.OrdinalIgnoreCase),
-                $"Expected V3.0-DEV.4 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.5 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.5", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.5 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

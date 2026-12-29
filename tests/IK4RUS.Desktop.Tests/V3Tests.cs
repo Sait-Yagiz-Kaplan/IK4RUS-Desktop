@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using IK4RUS.Desktop.Core;
 using IK4RUS.Desktop.Core.Ambient;
+using IK4RUS.Desktop.Core.Automation;
 using IK4RUS.Desktop.Core.Corners;
 using IK4RUS.Desktop.Core.Focus;
 using IK4RUS.Desktop.Core.Gaming;
@@ -19,6 +20,7 @@ using IK4RUS.Desktop.Core.Services;
 using IK4RUS.Desktop.Core.SmartFolders;
 using IK4RUS.Desktop.Core.Spaces;
 using IK4RUS.Desktop.Core.Spotlight;
+using IK4RUS.Desktop.Core.SystemInfo;
 using IK4RUS.Desktop.Core.Wallpaper;
 using IK4RUS.Desktop.Core.Windows;
 using IK4RUS.Desktop.Core.Workspaces;
@@ -26,7 +28,10 @@ using IK4RUS.Desktop.DesignSystem.Themes;
 using IK4RUS.Desktop.Launcher;
 using IK4RUS.Desktop.Localization;
 using IK4RUS.Desktop.Settings;
+using IK4RUS.Desktop.Shell.Automation;
+using IK4RUS.Desktop.Shell.ControlCenter;
 using IK4RUS.Desktop.Shell.DynamicCore;
+using IK4RUS.Desktop.Shell.Performance;
 using IK4RUS.Desktop.Shell.QuickPreview;
 using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.SettingsUi;
@@ -2955,6 +2960,648 @@ internal static class V3Tests
             Assert(search.Search("> smart folders").Items.Any(r => r.Target == "ik4rus://settings/shelf"), "Command Space > smart folders missing");
             Assert(search.Search("> smart folders undo").Items.Any(r => r.Target == "ik4rus://smart-folders/undo"), "Command Space > smart folders undo missing");
             Assert(search.Search("> akilli klasor geri al").Items.Any(r => r.Target == "ik4rus://smart-folders/undo"), "Command Space > akilli klasor geri al missing");
+        }
+        finally
+        {
+            LocalizationService.Instance.Language = "tr";
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.22: Automation Studio Validation, Import, Rule/Version Binding & Desktop Auth ====================
+
+    private sealed class MockAutomationActionAdapter : IAutomationActionAdapter
+    {
+        public List<(AutomationActionKind Kind, string Param)> Executed { get; } = [];
+        public List<(AutomationActionKind Kind, string Token)> Undone { get; } = [];
+        public bool FailNext { get; set; }
+        public int DelayMs { get; set; }
+
+        public async Task<AutomationStepExecutionOutcome> ExecuteStepAsync(AutomationActionStep step, CancellationToken ct = default)
+        {
+            if (DelayMs > 0) await Task.Delay(DelayMs, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (FailNext)
+            {
+                FailNext = false;
+                return new AutomationStepExecutionOutcome(step.Id, step.Kind, step.Parameter, false, false, null, "InjectedFailure");
+            }
+            Executed.Add((step.Kind, step.Parameter));
+            bool rev = step.Kind is AutomationActionKind.SwitchTheme or AutomationActionKind.ActivateProfile
+                or AutomationActionKind.SetPerformanceMode or AutomationActionKind.SetQuietNotifications
+                or AutomationActionKind.TogglePerformanceOverlay or AutomationActionKind.SwitchDesktopSpace
+                or AutomationActionKind.RestoreApprovedLayout;
+            return new AutomationStepExecutionOutcome(step.Id, step.Kind, step.Parameter, true, rev, rev ? $"prev:{step.Parameter}" : null, "OK");
+        }
+
+        public Task<(bool Success, string Message)> UndoStepAsync(AutomationActionKind kind, string reversalToken, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            Undone.Add((kind, reversalToken));
+            return Task.FromResult((true, "Reverted"));
+        }
+    }
+
+    public static void TestV3022AutomationStudioValidationImportRuleVersionAndDesktopAuth()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_auto22_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var adapter = new MockAutomationActionAdapter();
+            using var svc = new AutomationStudioService(tempDir, adapter);
+
+            // 1. Strict OFF default & templates disabled
+            Assert(!svc.IsEnabled && svc.State == ServiceLifecycleState.Stopped, "Automation Studio must default OFF");
+            Assert(svc.GetActiveTriggerKinds().Count == 0, "Disabled Automation Studio must expose 0 active triggers");
+            Assert(svc.GetRules().All(r => !r.Enabled), "Starter templates must start disabled");
+
+            // 2. Validator rejects arbitrary shells, scripts, URLs, UNC, traversal, bad bounds
+            var shellRule = new AutomationRule
+            {
+                Name = "Bad Shell",
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.Manual },
+                Steps = [new AutomationActionStep { Kind = AutomationActionKind.SendNotification, Parameter = "powershell -enc abc" }]
+            };
+            Assert(!AutomationRuleValidator.ValidateRule(shellRule).IsValid, "Must reject powershell token");
+
+            var urlRule = new AutomationRule
+            {
+                Name = "Bad Exfil",
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.Manual },
+                Steps = [new AutomationActionStep { Kind = AutomationActionKind.SendNotification, Parameter = "https://example.invalid/exfil" }]
+            };
+            Assert(!AutomationRuleValidator.ValidateRule(urlRule).IsValid, "Must reject outbound URL token");
+
+            var tooManySteps = new AutomationRule
+            {
+                Name = "Too Many Steps",
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.Manual },
+                Steps = Enumerable.Range(0, 7).Select(i => new AutomationActionStep { Kind = AutomationActionKind.SendNotification, Parameter = $"msg {i}" }).ToList()
+            };
+            Assert(!AutomationRuleValidator.ValidateRule(tooManySteps).IsValid, "Must enforce MaxStepsPerRule = 6");
+
+            // 3. Desktop-affecting rule requires explicit per-rule version-bound authorization & displays impact
+            svc.SetEnabled(true);
+            var deskRule = new AutomationRule
+            {
+                Name = "Work Space Switch",
+                Enabled = true,
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.Manual },
+                Steps = [new AutomationActionStep { Kind = AutomationActionKind.SwitchDesktopSpace, Parameter = "space-work" }],
+                CooldownSeconds = 10
+            };
+            var (added, saved, errs) = svc.AddOrUpdateRule(deskRule);
+            Assert(added && saved is not null && errs.Count == 0, "Valid desktop rule should save");
+            Assert(saved!.HasDesktopAffectingSteps && !saved.IsDesktopAuthorizationValid,
+                "New desktop rule must NOT be pre-authorized");
+
+            var ctx = new AutomationEventContext(AutomationTriggerKind.Manual, new DateTime(2026, 12, 29, 10, 0, 0));
+            var blockedPrev = svc.PreviewRule(saved.Id, ctx, ignoreTriggerCheck: true);
+            Assert(!blockedPrev.WouldExecute && blockedPrev.Verdict == AutomationRunStatus.BlockedDesktopAuthorization &&
+                   blockedPrev.DesktopImpactSummaryEn.Contains("Desktop Space", StringComparison.OrdinalIgnoreCase) &&
+                   blockedPrev.DesktopImpactSummaryTr.Contains("Masaüstü Alanı", StringComparison.OrdinalIgnoreCase),
+                "Preview must block unauthorized desktop rule and clearly describe impact in TR/EN");
+
+            var blockedRun = svc.ExecuteRuleAsync(saved.Id, ctx, dryRun: false, expectedRuleVersion: saved.RuleVersion).GetAwaiter().GetResult();
+            Assert(blockedRun.Status == AutomationRunStatus.BlockedDesktopAuthorization && adapter.Executed.Count == 0,
+                "Execution must refuse unauthorized desktop rule without calling adapter");
+
+            // Stale version auth must fail
+            Assert(!svc.SetDesktopImpactAuthorization(saved.Id, saved.RuleVersion + 99, true),
+                "Stale ruleVersion authorization must be rejected");
+
+            // Exact version auth succeeds
+            Assert(svc.SetDesktopImpactAuthorization(saved.Id, saved.RuleVersion, true),
+                "Exact ruleVersion authorization should succeed");
+            var okRun = svc.ExecuteRuleAsync(saved.Id, ctx, dryRun: false, expectedRuleVersion: saved.RuleVersion).GetAwaiter().GetResult();
+            Assert(okRun.Status == AutomationRunStatus.Succeeded && adapter.Executed.Count == 1,
+                "Authorized desktop rule should execute cleanly");
+
+            // Editing step MUST increment RuleVersion and revoke desktop authorization automatically!
+            var edited = svc.GetRule(saved.Id)!;
+            edited.Steps[0].Parameter = "space-studio";
+            var (updOk, updated, _) = svc.AddOrUpdateRule(edited);
+            Assert(updOk && updated is not null && updated.RuleVersion == saved.RuleVersion + 1 && !updated.IsDesktopAuthorizationValid,
+                "Editing rule definition MUST increment RuleVersion and revoke prior desktop authorization");
+
+            // 4. Strict JSON Export & Import validation
+            string exported = svc.ExportRuleJson(updated!.Id);
+            Assert(!exported.Contains("\"DesktopImpactAuthorized\": true", StringComparison.OrdinalIgnoreCase),
+                "Export must strip desktop authorization");
+
+            var (impOk, impRule, _) = svc.ImportRuleJson(exported);
+            Assert(impOk && impRule is not null && !impRule.Enabled && !impRule.DesktopImpactAuthorized && impRule.AuthorizedRuleVersion == 0,
+                "Imported rule must ALWAYS start disabled and unauthorized");
+
+            Assert(!svc.ImportRuleJson("{\"SchemaVersion\":99,\"Product\":\"IK4RUS.Desktop.AutomationStudio\",\"Rule\":{}}").Success,
+                "Import must reject wrong SchemaVersion");
+            Assert(!svc.ImportRuleJson(exported.Replace("space-studio", "cmd.exe /c del")).Success,
+                "Import must reject forbidden shell tokens");
+            Assert(!svc.ImportRuleJson(new string('A', 70 * 1024)).Success,
+                "Import must reject packages exceeding 64 KB");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.23: Automation Studio Triggers, Conditions, Guards, Suppression, Undo & Cancellation ====================
+
+    public static void TestV3023AutomationStudioTriggersConditionsGuardsSuppressionUndoAndCancel()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_auto23_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var adapter = new MockAutomationActionAdapter();
+            using var svc = new AutomationStudioService(tempDir, adapter, enabled: true);
+
+            // 1. Multi-trigger + condition + time-window rule (non-desktop safe IK4RUS actions)
+            var rule = new AutomationRule
+            {
+                Name = "Focus Profile Auto",
+                Enabled = true,
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.PomodoroPhaseChanged, Parameter = "Work" },
+                Conditions =
+                [
+                    new AutomationConditionSpec { Kind = AutomationConditionKind.GamingModeIs, Value = "false" },
+                    new AutomationConditionSpec { Kind = AutomationConditionKind.MonitorCountAtLeast, Value = "2" }
+                ],
+                Steps =
+                [
+                    new AutomationActionStep { Kind = AutomationActionKind.ActivateProfile, Parameter = "focus" },
+                    new AutomationActionStep { Kind = AutomationActionKind.SetQuietNotifications, Parameter = "on" }
+                ],
+                CooldownSeconds = 30,
+                DebounceMs = 500,
+                ActiveTimeWindow = "08:00-22:00"
+            };
+            var (ok, saved, _) = svc.AddOrUpdateRule(rule);
+            Assert(ok && saved is not null, "Rule creation failed");
+            Assert(svc.GetActiveTriggerKinds().Contains(AutomationTriggerKind.PomodoroPhaseChanged),
+                "Active trigger kinds must include enabled rule trigger");
+
+            var t0 = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
+            var localMatch = new DateTime(2026, 12, 29, 13, 0, 0);
+
+            // Time-window mismatch
+            var outsideCtx = new AutomationEventContext(AutomationTriggerKind.PomodoroPhaseChanged, new DateTime(2026, 12, 29, 23, 30, 0), PomodoroPhase: "Work", MonitorCount: 2);
+            var outsidePrev = svc.PreviewRule(saved!.Id, outsideCtx, t0);
+            Assert(!outsidePrev.WouldExecute && outsidePrev.Verdict == AutomationRunStatus.SkippedTimeWindow,
+                "Must skip outside configured ActiveTimeWindow");
+
+            // Condition mismatch (only 1 monitor)
+            var oneMonCtx = new AutomationEventContext(AutomationTriggerKind.PomodoroPhaseChanged, localMatch, PomodoroPhase: "Work", MonitorCount: 1);
+            var condPrev = svc.PreviewRule(saved.Id, oneMonCtx, t0);
+            Assert(!condPrev.WouldExecute && condPrev.Verdict == AutomationRunStatus.SkippedConditionMismatch,
+                "Must skip when MonitorCountAtLeast condition fails");
+
+            // Dry-run preview ready without calling adapter
+            var matchCtx = new AutomationEventContext(AutomationTriggerKind.PomodoroPhaseChanged, localMatch, PomodoroPhase: "Work", MonitorCount: 2);
+            var dryRes = svc.ExecuteRuleAsync(saved.Id, matchCtx, dryRun: true, utcNow: t0).GetAwaiter().GetResult();
+            Assert(dryRes.IsDryRun && dryRes.Status == AutomationRunStatus.DryRunReady && adapter.Executed.Count == 0,
+                "Dry-run must NOT execute adapter actions");
+
+            // Real event handling succeeds
+            var runList = svc.HandleEventAsync(matchCtx, utcNow: t0).GetAwaiter().GetResult();
+            Assert(runList.Count == 1 && runList[0].Status == AutomationRunStatus.Succeeded && adapter.Executed.Count == 2,
+                "Matching event should execute both allowlisted steps");
+
+            // Self-generated event suppression: ActivateProfile just ran -> immediate ProfileChanged event MUST be suppressed!
+            var selfProfCtx = new AutomationEventContext(AutomationTriggerKind.ProfileChanged, localMatch, ActiveProfileId: "focus");
+            var suppressed = svc.HandleEventAsync(selfProfCtx, utcNow: t0.AddSeconds(1)).GetAwaiter().GetResult();
+            Assert(suppressed.Count == 1 && suppressed[0].Status == AutomationRunStatus.SkippedSelfGeneratedEvent,
+                "Self-generated ProfileChanged event within suppression window MUST be suppressed");
+
+            // Cooldown blocks repeat run within 30s
+            var cooldownList = svc.HandleEventAsync(matchCtx, utcNow: t0.AddSeconds(10)).GetAwaiter().GetResult();
+            Assert(cooldownList.Count == 1 && cooldownList[0].Status == AutomationRunStatus.SkippedCooldown,
+                "Cooldown must suppress repeat execution within 30s");
+
+            // Guarded reversible Undo reverts steps in LIFO order
+            Assert(svc.CanUndoLastRun, "Reversible run must populate undo stack");
+            var undoRes = svc.UndoLastRunAsync().GetAwaiter().GetResult();
+            Assert(undoRes.FoundRun && undoRes.RevertedCount == 2 && adapter.Undone.Count == 2 &&
+                   adapter.Undone[0].Kind == AutomationActionKind.SetQuietNotifications &&
+                   adapter.Undone[1].Kind == AutomationActionKind.ActivateProfile,
+                "UndoLastRunAsync must revert steps in LIFO order");
+
+            // Cancellation check
+            var manualRule = new AutomationRule
+            {
+                Name = "Cancel Check",
+                Enabled = true,
+                Trigger = new AutomationTriggerSpec { Kind = AutomationTriggerKind.Manual },
+                Steps = [new AutomationActionStep { Kind = AutomationActionKind.SendNotification, Parameter = "hi" }],
+                CooldownSeconds = 5
+            };
+            var (_, savedMan, _) = svc.AddOrUpdateRule(manualRule);
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            var cancelRes = svc.ExecuteRuleAsync(savedMan!.Id, new AutomationEventContext(AutomationTriggerKind.Manual, localMatch), dryRun: false, ct: cts.Token).GetAwaiter().GetResult();
+            Assert(cancelRes.Status == AutomationRunStatus.Cancelled, "Pre-cancelled token must return Cancelled");
+
+            // CRUD ordering & duplicate + non-sensitive history + persistence reload
+            var dup = svc.DuplicateRule(saved.Id);
+            Assert(dup is not null && !dup.Enabled, "Duplicated rule should start disabled");
+            Assert(svc.MoveRule(dup!.Id, -1), "MoveRule should reorder cleanly");
+            Assert(svc.GetHistory().Count >= 3, "History should record dry-run and real run metadata");
+
+            using var reloaded = new AutomationStudioService(tempDir, adapter);
+            Assert(reloaded.GetRules().Any(r => r.Id == saved.Id) && reloaded.GetHistory().Count >= 3,
+                "Rules and non-sensitive history must persist cleanly across reloads");
+            Assert(reloaded.DeleteRule(dup.Id), "DeleteRule should remove rule cleanly");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.24: Performance Overlay Shared Telemetry, FPS Honesty, Units & Bounded History ====================
+
+    private static SystemTelemetrySnapshot MakeSyntheticTelemetry(double cpu, double? gpu, double? gpuTemp, double ramUsed, double ramTotal) =>
+        new(
+            TimestampUtc: DateTime.UtcNow,
+            CpuPercent: cpu,
+            CpuTempCelsius: null,
+            CpuTempStatus: "Requires kernel sensor driver",
+            GpuName: "Synthetic Radeon RX",
+            GpuPercent: gpu,
+            GpuUsageStatus: gpu.HasValue ? "Synthetic" : "Unavailable",
+            GpuTempCelsius: gpuTemp,
+            GpuTempStatus: gpuTemp.HasValue ? "Synthetic" : "Unavailable",
+            VramUsedGiB: 3.2,
+            VramTotalGiB: 8.0,
+            VramAvailable: true,
+            RamUsedGiB: ramUsed,
+            RamTotalGiB: ramTotal,
+            RamPercent: ramTotal > 0 ? ramUsed / ramTotal * 100.0 : 0,
+            DiskLabel: "C:",
+            DiskUsedGiB: 200,
+            DiskTotalGiB: 500,
+            DiskUsedPercent: 40,
+            DiskActivityPercent: 12,
+            NetDownKBps: 1536,
+            NetUpKBps: 256,
+            Uptime: TimeSpan.FromHours(4),
+            CpuHistory: [cpu],
+            GpuHistory: [gpu ?? 0],
+            RamHistory: [ramTotal > 0 ? ramUsed / ramTotal * 100.0 : 0],
+            VramUsageAvailable: true,
+            VramFreeGiB: 4.8,
+            VramUsedPercent: 40.0,
+            VramStatus: "Synthetic PDH",
+            CpuCurrentMhz: 3800,
+            CpuMaxMhz: 4200,
+            OwnWorkingSetMiB: 112.4,
+            OwnPrivateMiB: 88.2,
+            OwnCpuPercent: 0.12);
+
+    private sealed class MockPresentationProvider : IPresentationTelemetryProvider
+    {
+        public PresentationTelemetryReading NextReading { get; set; } = PresentationTelemetryReading.CreateUnavailable();
+        public PresentationTelemetryReading Sample() => NextReading;
+    }
+
+    public static void TestV3024PerformanceOverlaySharedTelemetryFpsHonestyUnitsAndHistory()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_perf24_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var perf = new PerformanceService();
+            using var sharedTel = new SharedTelemetryService(perf);
+            var monitors = new List<MonitorInfoModel>
+            {
+                new(1, 1, @"\\.\DISPLAY1", "Primary", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96)
+            };
+
+            var fpsProvider = new MockPresentationProvider();
+            using var overlay = new PerformanceOverlayService(tempDir, sharedTel, () => monitors, perf, fpsProvider);
+
+            // 1. Strict OFF default & zero telemetry subscription while disabled
+            Assert(!overlay.IsEnabled && !overlay.HasActiveTelemetrySubscription && sharedTel.ActiveSubscriberCount == 0,
+                "Disabled Performance Overlay MUST NOT subscribe to SharedTelemetryService");
+
+            // 2. Enable attaches ONE shared subscription
+            overlay.SetEnabled(true);
+            Assert(overlay.IsEnabled && overlay.HasActiveTelemetrySubscription && sharedTel.ActiveSubscriberCount == 1,
+                "Enabled Performance Overlay must attach exactly 1 shared subscription");
+
+            // 3. Honest FPS scope distinction (NEVER presents UI tick as game FPS)
+            var snapUnavailable = overlay.IngestTelemetrySample(MakeSyntheticTelemetry(34, 52, 61, 8.0, 16.0));
+            Assert(snapUnavailable.PresentationTelemetry.Scope == FpsTelemetryScope.Unavailable &&
+                   !snapUnavailable.PresentationTelemetry.IsSupportedGameOrPresentationFps &&
+                   PerformanceOverlayFormatter.FormatFpsReading(snapUnavailable.PresentationTelemetry, false).Contains("Unavailable", StringComparison.OrdinalIgnoreCase) &&
+                   PerformanceOverlayFormatter.FormatFpsReading(snapUnavailable.PresentationTelemetry, true).Contains("Desteklenmiyor", StringComparison.OrdinalIgnoreCase),
+                "Default FPS telemetry MUST honestly report Unavailable");
+
+            fpsProvider.NextReading = new PresentationTelemetryReading(60, 16.6, FpsTelemetryScope.Ik4rusOverlayUiOnly, "WPF UI", "UI only");
+            var snapUiOnly = overlay.IngestTelemetrySample(MakeSyntheticTelemetry(36, 54, 62, 8.1, 16.0));
+            Assert(!snapUiOnly.PresentationTelemetry.IsSupportedGameOrPresentationFps &&
+                   PerformanceOverlayFormatter.FormatFpsReading(snapUiOnly.PresentationTelemetry, false).Contains("Not Game FPS", StringComparison.OrdinalIgnoreCase),
+                "UI-only frame rate MUST be labeled Not Game FPS");
+
+            fpsProvider.NextReading = new PresentationTelemetryReading(144, 6.9, FpsTelemetryScope.SupportedPresentationProvider, "DXGI Present", "OK");
+            var snapReal = overlay.IngestTelemetrySample(MakeSyntheticTelemetry(45, 78, 66, 9.0, 16.0));
+            Assert(snapReal.PresentationTelemetry.IsSupportedGameOrPresentationFps &&
+                   PerformanceOverlayFormatter.FormatFpsReading(snapReal.PresentationTelemetry, false).Contains("144 FPS", StringComparison.OrdinalIgnoreCase) &&
+                   PerformanceOverlayFormatter.FormatFpsReading(snapReal.PresentationTelemetry, false).Contains("DXGI Present", StringComparison.OrdinalIgnoreCase),
+                "Supported presentation provider must display scoped FPS + frame time");
+
+            // 4. Unit formatters
+            Assert(PerformanceOverlayFormatter.FormatTemperature(60, OverlayTempUnit.Celsius, false) == "60°C", "Celsius format mismatch");
+            Assert(PerformanceOverlayFormatter.FormatTemperature(60, OverlayTempUnit.Fahrenheit, false) == "140°F", "Fahrenheit format mismatch");
+            Assert(PerformanceOverlayFormatter.FormatTemperature(null, OverlayTempUnit.Celsius, true) == "Yok", "Unavailable temp TR mismatch");
+            Assert(PerformanceOverlayFormatter.FormatMemoryPair(2.0, 16.0, OverlayMemoryUnit.MiB) == "2048/16384 MiB", "MiB format mismatch");
+            Assert(PerformanceOverlayFormatter.FormatNetworkRate(2048, OverlayNetworkUnit.Auto) == "2.0 MB/s", "Auto network format mismatch");
+
+            // 5. Bounded rolling history cap
+            var cfg = overlay.GetConfig();
+            cfg.HistoryCapacity = 15;
+            overlay.UpdateConfig(cfg);
+            for (int i = 0; i < 40; i++)
+                overlay.IngestTelemetrySample(MakeSyntheticTelemetry(10 + i, 20 + i, 55, 6.0, 16.0));
+            var bounded = overlay.GetSnapshot();
+            Assert(bounded.CpuHistory.Count == 15 && bounded.GpuHistory.Count == 15 && bounded.RamHistory.Count == 15,
+                $"History must stay strictly bounded to 15, got {bounded.CpuHistory.Count}");
+
+            // 6. Disabling detaches subscription cleanly
+            overlay.SetEnabled(false);
+            Assert(!overlay.HasActiveTelemetrySubscription && sharedTel.ActiveSubscriberCount == 0,
+                "Disabling Performance Overlay must immediately release SharedTelemetryService subscription");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.25: Performance Overlay Multi-Monitor DPI, Gaming Mode Choices, Click-Through & Visuals ====================
+
+    public static void TestV3025PerformanceOverlayMultiMonitorDpiGamingModeAndClickThrough(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_perf25_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var perf = new PerformanceService();
+            using var sharedTel = new SharedTelemetryService(perf);
+            var primary = new MonitorInfoModel(1, 1, @"\\.\DISPLAY1", "Primary", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+            var negPortraitHighDpi = new MonitorInfoModel(2, 2, @"\\.\DISPLAY2", "Portrait", false, -1080, -120, 1080, 1920, -1080, -120, 1080, 1880, 144, 144);
+            var currentMonitors = new List<MonitorInfoModel> { primary, negPortraitHighDpi };
+
+            // 1. Multi-monitor negative-origin 150% DPI placement + fallback on disconnect
+            var cfg = new PerformanceOverlayConfig
+            {
+                Enabled = true,
+                TargetMonitorDevice = negPortraitHighDpi.DeviceName,
+                Position = OverlayCornerPreset.BottomRight,
+                Scale = 1.2,
+                Opacity = 0.85,
+                GamingModeBehavior = OverlayGamingModeBehavior.SuspendOverlay
+            };
+            var negPlace = PerformanceOverlayGeometry.ComputePlacementDip(cfg, currentMonitors);
+            Assert(negPlace.ResolvedMonitorDevice == negPortraitHighDpi.DeviceName && !negPlace.UsedMonitorFallback &&
+                   negPlace.LeftDip >= negPortraitHighDpi.WorkDipLeft &&
+                   negPlace.LeftDip + negPlace.WidthDip <= negPortraitHighDpi.WorkDipLeft + negPortraitHighDpi.WorkDipWidth,
+                "Negative-origin 150%-DPI placement must clamp strictly inside portrait monitor work area");
+
+            using var overlay = new PerformanceOverlayService(tempDir, sharedTel, () => currentMonitors, perf);
+            overlay.UpdateConfig(cfg);
+
+            // Disconnect DISPLAY2 -> fallback to Primary!
+            currentMonitors = [primary];
+            var fbSnap = overlay.HandleMonitorTopologyChanged(currentMonitors);
+            Assert(fbSnap.Placement.UsedMonitorFallback && fbSnap.Placement.ResolvedMonitorDevice == primary.DeviceName,
+                "Disconnecting target monitor must fall back cleanly to Primary monitor");
+
+            // 2. Gaming Mode user choices: SuspendOverlay vs ThrottleLowOverhead vs KeepActive + Screen-Off unconditional suspend
+            int otherSubCallbacks = 0;
+            using var normalSub = sharedTel.Subscribe("normal-widget", _ => otherSubCallbacks++, emitLatestImmediately: false);
+
+            perf.SetGamingSuppression(true);
+            Assert(overlay.CurrentStatus == PerformanceOverlayStatus.SuspendedGaming && !overlay.HasActiveTelemetrySubscription,
+                "SuspendOverlay policy must hide overlay and detach telemetry in Gaming Mode");
+
+            cfg.GamingModeBehavior = OverlayGamingModeBehavior.ThrottleLowOverhead;
+            cfg.RefreshIntervalMs = 500;
+            overlay.UpdateConfig(cfg);
+            var throttledSnap = overlay.GetSnapshot();
+            Assert(throttledSnap.Status == PerformanceOverlayStatus.ActiveGamingThrottled &&
+                   throttledSnap.GraphsSuppressed && throttledSnap.EffectiveRefreshMs >= 2000 &&
+                   overlay.HasActiveTelemetrySubscription,
+                "ThrottleLowOverhead must stay active in Gaming Mode with graphs suppressed and >=2000ms refresh");
+
+            // Non-gaming subscriber must NOT receive samples while Gaming Mode is active
+            int beforeOther = otherSubCallbacks;
+            sharedTel.SampleNow();
+            Assert(otherSubCallbacks == beforeOther,
+                "SharedTelemetryService must NOT broadcast to non-gaming subscribers during Gaming Mode");
+
+            // Screen-off/locked MUST ALWAYS suspend even under KeepActive!
+            cfg.GamingModeBehavior = OverlayGamingModeBehavior.KeepActive;
+            overlay.UpdateConfig(cfg);
+            Assert(overlay.CurrentStatus == PerformanceOverlayStatus.Active, "KeepActive should remain active in Gaming Mode");
+            perf.SetScreenOffOrLocked(true);
+            Assert(overlay.CurrentStatus == PerformanceOverlayStatus.SuspendedScreenOff && !overlay.HasActiveTelemetrySubscription,
+                "Screen-off/locked MUST unconditionally suspend overlay and release telemetry");
+            perf.SetScreenOffOrLocked(false);
+            perf.SetGamingSuppression(false);
+
+            // 3. Optional reversible click-through & non-activating PerformanceOverlayWindow offscreen renders (Dark & Light)
+            overlay.SetClickThrough(true);
+            Assert(overlay.GetConfig().ClickThrough, "ClickThrough should turn ON");
+            overlay.RestoreInteractiveInput();
+            Assert(!overlay.GetConfig().ClickThrough, "RestoreInteractiveInput MUST cleanly reverse ClickThrough");
+
+            var sampleSnap = overlay.IngestTelemetrySample(MakeSyntheticTelemetry(42, 67, 64, 9.5, 16.0));
+            using var win = new PerformanceOverlayWindow();
+            try
+            {
+                Assert(!win.ShowActivated && !win.Focusable, "PerformanceOverlayWindow must be non-activating and non-focusable");
+                win.ApplySnapshot(sampleSnap, showWindowOnDesktop: false);
+                Assert(win.DisplayedFpsText.Contains("Desteklenmiyor", StringComparison.OrdinalIgnoreCase) ||
+                       win.DisplayedFpsText.Contains("Unavailable", StringComparison.OrdinalIgnoreCase),
+                    "Overlay window must display honest unavailable FPS label");
+
+                ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+                byte[] darkPx = RenderFrameworkElementOffscreen((FrameworkElement)win.Content, 300, 260);
+                ThemeManager.Instance.SelectTheme("porcelain", persist: false, transitionMs: 0);
+                byte[] lightPx = RenderFrameworkElementOffscreen((FrameworkElement)win.Content, 300, 260);
+                Assert(darkPx.Any(b => b != 0) && lightPx.Any(b => b != 0) && !darkPx.SequenceEqual(lightPx),
+                    "PerformanceOverlayWindow must render distinct non-blank Dark and Light frames");
+            }
+            finally
+            {
+                win.Close();
+            }
+        }
+        finally
+        {
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.26: DEV.1-DEV.4 Concrete Integration Defect Fixes Verification ====================
+
+    public static void TestV3026Dev1ToDev4IntegrationDefectFixesVerification(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_fixes26_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var store = new SettingsStore(Path.Combine(tempDir, "settings.json"));
+            store.Load();
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(store, monSvc);
+            using var hk = new GlobalHotkeyService();
+
+            // Fix #1: SettingsWindow.LoadFromCurrentSettings() must NOT leak/recreate UniversalPreviewStudioView
+            var settingsWin = new SettingsWindow(store, monSvc, hk, serviceHub: hub);
+            try
+            {
+                var firstRef = settingsWin.UniversalPreviewStudio;
+                Assert(firstRef is not null, "UniversalPreviewStudio must be created once");
+                settingsWin.LoadFromCurrentSettings();
+                settingsWin.LoadFromCurrentSettings();
+                Assert(ReferenceEquals(firstRef, settingsWin.UniversalPreviewStudio),
+                    "LoadFromCurrentSettings must reuse existing UniversalPreviewStudioView instance (zero handler leak)");
+            }
+            finally
+            {
+                settingsWin.Close();
+            }
+
+            // Fix #2: WindowPeekService suppression callbacks must fire OUTSIDE lock (_gate) (re-entrancy safe)
+            using var perf = new PerformanceService();
+            var tracker = new WindowTrackerService(monSvc);
+            using var peek = new WindowPeekService(tempDir, tracker, () => monSvc.GetMonitors(), perf, enabled: true);
+            bool reentrantReadSucceeded = false;
+            peek.PeekChanged += _ =>
+            {
+                // Synchronous re-entrant calls from event subscriber must NEVER deadlock or throw
+                var _c = peek.GetConfig();
+                var _s = peek.GetSnapshot();
+                reentrantReadSucceeded = _c.Enabled && _s.Status == WindowPeekStatus.SuppressedGaming;
+            };
+            perf.SetGamingSuppression(true);
+            peek.CyclePeek(1);
+            Assert(reentrantReadSucceeded, "WindowPeekService must invoke PeekChanged outside lock under policy suppression");
+
+            // Fix #3: GlobalHotkeyService conflict detection includes Window Peek Alt+Shift+K
+            var conflicts = GlobalHotkeyService.DetectBindingConflicts(
+            [
+                ("Shelf", new HotkeyBinding("Alt+Shift", "K"), true),
+                ("Window Peek", new HotkeyBinding("Alt+Shift", "K"), true)
+            ]);
+            Assert(conflicts.Count == 1, "Shortcut conflict detector must catch collision with Window Peek");
+
+            // Fix #4: SystemMonitorView(SharedTelemetryService) shares ONE stream with PerformanceOverlayService (zero double polling)
+            using var sharedTel = new SharedTelemetryService(perf);
+            perf.SetGamingSuppression(false);
+            using var sysView = new SystemMonitorView(sharedTel);
+            Assert(sysView.UsesSharedTelemetry && sharedTel.ActiveSubscriberCount == 0,
+                "Collapsed SystemMonitorView must hold 0 subscriptions");
+            sysView.SetPollingActive(true);
+            Assert(sharedTel.ActiveSubscriberCount == 1, "Expanded SystemMonitorView must attach 1 shared subscription");
+            using var perfOv = new PerformanceOverlayService(tempDir, sharedTel, () => monSvc.GetMonitors(), perf, enabled: true);
+            Assert(sharedTel.ActiveSubscriberCount == 2, "SystemMonitorView + PerformanceOverlay must share the single SharedTelemetryService");
+            sysView.SetPollingActive(false);
+            perfOv.SetEnabled(false);
+            Assert(sharedTel.ActiveSubscriberCount == 0, "Disabling both consumers must drop SharedTelemetryService subscribers to 0");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.27: DEV.5 Settings Studios, Lazy Hub, TR/EN, Command Space & Dark/Light Visuals ====================
+
+    public static void TestV3027Dev5SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dev5ui_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var store = new SettingsStore(Path.Combine(tempDir, "settings.json"));
+            store.Load();
+
+            // 1. Strict OFF defaults & lazy ServiceHub
+            Assert(!store.Current.EnableAutomationStudio && !store.Current.EnablePerformanceOverlay && !store.Current.PerformanceOverlayClickThrough,
+                "Automation Studio & Performance Overlay MUST default OFF");
+
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(store, monSvc);
+            Assert(!hub.HasCreatedAutomationStudio && !hub.HasCreatedPerformanceOverlay,
+                "AutomationStudio & PerformanceOverlay must remain lazy until accessed or enabled");
+
+            using var hk = new GlobalHotkeyService();
+            var settingsWin = new SettingsWindow(store, monSvc, hk, serviceHub: hub);
+            try
+            {
+                Assert(settingsWin.SectionCount == 16, $"SettingsWindow must preserve 16 sections, got {settingsWin.SectionCount}");
+                Assert(settingsWin.AutomationStudio is not null && settingsWin.PerformanceOverlayStudio is not null,
+                    "SettingsWindow must host AutomationStudio and PerformanceOverlayStudio");
+
+                // 2. Settings TR & EN search
+                Assert(settingsWin.FilterSectionsByQuery("automation studio").Contains("advanced"), "Settings search must find automation studio");
+                Assert(settingsWin.FilterSectionsByQuery("otomasyon").Contains("advanced"), "Settings search must find otomasyon");
+                Assert(settingsWin.FilterSectionsByQuery("performance overlay").Contains("performance"), "Settings search must find performance overlay");
+                Assert(settingsWin.FilterSectionsByQuery("performans katmani").Contains("performance"), "Settings search must find performans katmani");
+
+                // 3. Live TR <-> EN localization switching + interactive Dry-Run preview
+                LocalizationService.Instance.Language = "en";
+                settingsWin.AutomationStudio!.Refresh();
+                settingsWin.PerformanceOverlayStudio!.Refresh();
+                Assert(settingsWin.PerformanceOverlayStudio.HonestyNotice.Contains("Zero game injection", StringComparison.OrdinalIgnoreCase),
+                    "PerformanceOverlayStudio EN honesty notice mismatch");
+
+                LocalizationService.Instance.Language = "tr";
+                settingsWin.AutomationStudio.Refresh();
+                settingsWin.PerformanceOverlayStudio.Refresh();
+                Assert(settingsWin.PerformanceOverlayStudio.HonestyNotice.Contains("enjeksiyon", StringComparison.OrdinalIgnoreCase),
+                    "PerformanceOverlayStudio TR honesty notice mismatch");
+
+                var dryPrev = settingsWin.AutomationStudio.TriggerDryRunPreviewForSelected(
+                    new AutomationEventContext(AutomationTriggerKind.Manual, new DateTime(2026, 12, 29, 14, 0, 0)));
+                Assert(dryPrev is not null && settingsWin.AutomationStudio.PreviewOutputSummary.Contains("DRY-RUN", StringComparison.OrdinalIgnoreCase),
+                    "AutomationStudioView must render dry-run preview output");
+
+                // 4. Dark & Light offscreen RenderTargetBitmap verification for both DEV.5 studio views
+                foreach (FrameworkElement view in new FrameworkElement[] { settingsWin.AutomationStudio, settingsWin.PerformanceOverlayStudio })
+                {
+                    ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+                    byte[] darkPx = RenderFrameworkElementOffscreen(view, 580, 420);
+                    ThemeManager.Instance.SelectTheme("porcelain", persist: false, transitionMs: 0);
+                    byte[] lightPx = RenderFrameworkElementOffscreen(view, 580, 420);
+                    Assert(darkPx.Any(b => b != 0) && lightPx.Any(b => b != 0) && !darkPx.SequenceEqual(lightPx),
+                        $"{view.GetType().Name} must render distinct non-blank Dark and Light frames");
+                }
+            }
+            finally
+            {
+                settingsWin.Close();
+            }
+
+            // 5. Command Space DEV.5 routes (TR & EN)
+            var indexer = new AppIndexer();
+            var search = new SearchEngine(indexer, store);
+            Assert(search.Search("> automation studio").Items.Any(r => r.Target == "ik4rus://settings/advanced"), "Command Space > automation studio missing");
+            Assert(search.Search("> otomasyon").Items.Any(r => r.Target == "ik4rus://settings/advanced"), "Command Space > otomasyon missing");
+            Assert(search.Search("> automation undo").Items.Any(r => r.Target == "ik4rus://automation/undo"), "Command Space > automation undo missing");
+            Assert(search.Search("> performance overlay").Items.Any(r => r.Target == "ik4rus://performance-overlay/toggle"), "Command Space > performance overlay missing");
+            Assert(search.Search("> performans katmani").Items.Any(r => r.Target == "ik4rus://performance-overlay/toggle"), "Command Space > performans katmani missing");
+            Assert(search.Search("> overlay interactive").Items.Any(r => r.Target == "ik4rus://performance-overlay/restore-input"), "Command Space > overlay interactive missing");
         }
         finally
         {

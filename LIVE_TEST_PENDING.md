@@ -93,3 +93,19 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Verify Smart Folders defaults strictly OFF with zero authorized folders (never scans user's `Downloads`, `Desktop`, or `Documents` automatically).
 - [ ] Choose a dedicated non-personal test folder in Settings (`Shelf` tab), edit/add a rule, click **Preview Plan** -> verify concrete `Source -> Destination` entries, click **Approve & Move** -> verify files move cleanly without overwriting existing files or deleting anything, and click **Undo Last Batch** -> verify files restore cleanly (and refuse undo if a moved file was edited or the original path is now occupied).
 - [ ] Enable opt-in folder watching on the test folder and drop a new file into it -> verify ONLY a preview notification fires (zero automatic file movement without approval).
+
+## V3.0-DEV.5 Live Verification Items
+
+### 15. Automation Studio (Feature #14)
+- [ ] Verify Automation Studio defaults strictly OFF with zero background event subscriptions or timers at startup.
+- [ ] Enable Automation Studio in Settings (`Advanced` tab), create/edit/reorder a safe local rule (e.g., Pomodoro Work -> Quiet Notifications + Notification), verify **Dry-Run Preview** matches live conditions without mutating state, execute **Run Now**, and verify **Undo Last Run** cleanly reverts prior state.
+- [ ] Create a rule containing a desktop-affecting step (`SwitchDesktopSpace`, `RestoreApprovedLayout`, or `TogglePerformanceOverlay`) -> verify execution is blocked until the user checks the explicit version-bound desktop authorization box after reviewing the impact summary, verify editing the rule revokes authorization automatically, and verify JSON import always loads disabled and unauthorized.
+- [ ] Verify live shared-service triggers (Profile switch, Pomodoro phase change, Media playback state change, Monitor topology change, safe foreground process change, Downloads extension event) honor cooldown/debounce/time-window and self-generated event suppression with zero oscillation loops.
+
+### 16. Performance Overlay (Feature #15)
+- [ ] Verify Performance Overlay defaults strictly OFF with zero overlay window and zero `SharedTelemetryService` subscription at startup.
+- [ ] Enable Performance Overlay in Settings (`Performance` tab) or via Command Space (`> performance overlay`) -> verify real hardware CPU, CPU GHz, GPU %, GPU Temp (where supported), RAM, Dedicated VRAM, Disk, Network, and own-process metrics update smoothly alongside Control Center System Monitor using a **single** shared `SystemMonitorService` stream (zero double polling).
+- [ ] Verify FPS telemetry honestly displays `Unavailable (N/A)` when no supported non-intrusive presentation telemetry provider is active (never presenting WPF UI frame callbacks as game FPS, zero game injection/hooks/drivers/admin).
+- [ ] Test corner placement, scale, opacity, graph history, units (°C/°F, GiB/MiB), negative-origin portrait & mixed-DPI clamping, and monitor disconnect fallback to the primary display.
+- [ ] Enable optional click-through (`WS_EX_TRANSPARENT`), confirm clicks pass cleanly to underlying windows without stealing focus, and verify explicit reversible recovery via Settings **Restore Interactive** or Command Space `> overlay interactive`.
+- [ ] Test all three Gaming Mode policies (`SuspendOverlay`, `ThrottleLowOverhead`, `KeepActive`) plus Lock/Screen-Off suspension -> confirm `SuspendOverlay` hides & unsubscribes telemetry, `ThrottleLowOverhead` suppresses graphs & throttles refresh >= 2000ms, and Screen-Off/Lock unconditionally suspends telemetry.

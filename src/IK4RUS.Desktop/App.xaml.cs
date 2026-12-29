@@ -5,6 +5,7 @@ using IK4RUS.Desktop.Animation;
 using IK4RUS.Desktop.Core;
 using IK4RUS.Desktop.Core.Ambient;
 using IK4RUS.Desktop.Core.Audio;
+using IK4RUS.Desktop.Core.Automation;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Clipboard;
 using IK4RUS.Desktop.Core.Corners;
@@ -49,6 +50,7 @@ using IK4RUS.Desktop.Shell.DynamicCore;
 using IK4RUS.Desktop.Shell.Lyrics;
 using IK4RUS.Desktop.Shell.Notifications;
 using IK4RUS.Desktop.Shell.Onboarding;
+using IK4RUS.Desktop.Shell.Performance;
 using IK4RUS.Desktop.Shell.Pip;
 using IK4RUS.Desktop.Shell.QuickPreview;
 using IK4RUS.Desktop.Shell.QuickWheel;
@@ -130,6 +132,19 @@ public partial class App : System.Windows.Application
     private DispatcherTimer? _windowPeekHoverTimer;
     private bool _windowPeekEventsWired;
     private bool _smartFoldersEventsWired;
+
+    // V3.0-DEV.5 Opt-in Automation Studio & Performance Overlay (ZERO timers/overlays/subscriptions while OFF)
+    private PerformanceOverlayWindow? _performanceOverlayWindow;
+    private bool _performanceOverlayEventsWired;
+    private bool _automationAdapterWired;
+    private bool _automationSharedEventsWired;
+    private IDisposable? _automationMediaSub;
+    private DispatcherTimer? _automationScheduleTimer;
+    private DispatcherTimer? _automationForegroundTimer;
+    private string _automationLastForegroundProc = string.Empty;
+    private bool _automationLastMediaPlaying;
+    private string _automationLastMinuteKey = string.Empty;
+    private bool _topologyIntegrationWired;
 
     // Idle heavy-probe release timer (releases native ADL2/PDH handles after 60s of System Monitor inactivity)
     private DispatcherTimer? _sysMonIdleReleaseTimer;
@@ -751,8 +766,17 @@ public partial class App : System.Windows.Application
     {
         if (_controlCenterWindow is not null) return _controlCenterWindow;
 
-        _systemMonitorService ??= new SystemMonitorService();
-        _systemMonitorView ??= new SystemMonitorView(_systemMonitorService);
+        // Share centralized SharedTelemetryService when hub is available so Control Center, Widgets,
+        // Dynamic Core strip, and Performance Overlay share ONE single SystemMonitorService (zero double polling).
+        if (_serviceHub is not null)
+        {
+            _systemMonitorView ??= new SystemMonitorView(_serviceHub.Telemetry);
+        }
+        else
+        {
+            _systemMonitorService ??= new SystemMonitorService();
+            _systemMonitorView ??= new SystemMonitorView(_systemMonitorService);
+        }
         _controlCenterWindow = new ControlCenterWindow(_audioControlService!, _monitorService!);
         _controlCenterWindow.SetSystemMonitorContent(_systemMonitorView);
         _controlCenterWindow.ApplyPanelOpacity(_settingsStore!.Current.PanelOpacity);
@@ -1757,6 +1781,9 @@ public partial class App : System.Windows.Application
 
             // V3.0-DEV.4 Window Peek (#7) & Smart Folders (#11) — strict opt-in OFF default (zero timers/watchers when disabled)
             ConfigureV3Dev4Services(s);
+
+            // V3.0-DEV.5 Automation Studio (#14) & Performance Overlay (#15) — strict opt-in OFF default (lazy, zero polling when disabled)
+            ConfigureV3Dev5Services(s);
         }
         _workspacesWindow?.ApplyPanelOpacity(s.PanelOpacity);
         if (!s.EnableWorkspacesModule && _workspacesWindow is { IsWorkspacesOpen: true })
@@ -1946,6 +1973,58 @@ public partial class App : System.Windows.Application
         {
             OpenSettings("shelf");
             return (true, string.Empty);
+        }
+
+        if (path == "settings/performance")
+        {
+            OpenSettings("performance");
+            return (true, string.Empty);
+        }
+
+        if (path == "settings/advanced")
+        {
+            OpenSettings("advanced");
+            return (true, string.Empty);
+        }
+
+        if (path == "automation/undo" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_serviceHub.HasCreatedAutomationStudio && !_settingsStore.Current.EnableAutomationStudio)
+            {
+                OpenSettings("advanced");
+                return (true, loc.IsTurkish ? "Otomasyon Stüdyosu kapalı — ayarlar açıldı" : "Automation Studio disabled — opened settings");
+            }
+            var undoRes = _serviceHub.AutomationStudio.UndoLastRunAsync().GetAwaiter().GetResult();
+            string msg = undoRes.FoundRun
+                ? (loc.IsTurkish ? $"Otomasyon geri alındı ({undoRes.RevertedCount} adım)" : $"Automation undone ({undoRes.RevertedCount} step(s))")
+                : (loc.IsTurkish ? "Geri alınacak otomasyon çalıştırması yok" : "No reversible automation run to undo");
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+            return (undoRes.FoundRun, msg);
+        }
+
+        if (path == "performance-overlay/toggle" && _serviceHub is not null && _settingsStore is not null)
+        {
+            bool nextOn = !_settingsStore.Current.EnablePerformanceOverlay;
+            _settingsStore.Update(st => st.EnablePerformanceOverlay = nextOn);
+            _serviceHub.PerformanceOverlay.SetEnabled(nextOn);
+            ConfigureV3Dev5Services(_settingsStore.Current);
+            string msg = nextOn
+                ? (loc.IsTurkish ? "Performans Katmanı açıldı" : "Performance Overlay enabled")
+                : (loc.IsTurkish ? "Performans Katmanı kapatıldı" : "Performance Overlay disabled");
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+            return (true, msg);
+        }
+
+        if (path == "performance-overlay/restore-input" && _serviceHub is not null && _settingsStore is not null)
+        {
+            _settingsStore.Update(st => st.PerformanceOverlayClickThrough = false);
+            if (_serviceHub.HasCreatedPerformanceOverlay)
+                _serviceHub.PerformanceOverlay.RestoreInteractiveInput();
+            string msg = loc.IsTurkish
+                ? "Performans Katmanı · Etkileşimli mod geri yüklendi"
+                : "Performance Overlay · Interactive input restored";
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+            return (true, msg);
         }
 
         if (path == "window-peek/cycle" && _serviceHub is not null && _settingsStore is not null)
@@ -2810,6 +2889,11 @@ public partial class App : System.Windows.Application
                 ThemeManager.Instance.ApplyAmbientLightingPalette(null);
                 _dynamicCoreWindow?.UpdateAmbientLightingContext(false);
             }
+            else if (!amb.IsEnabled)
+            {
+                // Sync persisted opt-in enablement ONLY — NEVER auto-start capture without explicit StartCaptureSession consent!
+                amb.SetEnabled(true);
+            }
         }
     }
 
@@ -2973,6 +3057,399 @@ public partial class App : System.Windows.Application
         {
             _serviceHub.SmartFolders.SetEnabled(false);
         }
+
+        EnsureTopologyIntegrationWired();
+    }
+
+    private void EnsureTopologyIntegrationWired()
+    {
+        if (_serviceHub is null || _monitorService is null || _topologyIntegrationWired) return;
+        _topologyIntegrationWired = true;
+        _serviceHub.DesktopIntegration.TopologyChanged += topo =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_serviceHub is null || _monitorService is null) return;
+                var monitors = _monitorService.GetMonitors();
+                if (_serviceHub.HasCreatedWindowPeek)
+                    _serviceHub.WindowPeek.HandleMonitorTopologyChanged(monitors);
+                if (_serviceHub.HasCreatedPerformanceOverlay)
+                    _serviceHub.PerformanceOverlay.HandleMonitorTopologyChanged(monitors);
+                if (_serviceHub.HasCreatedAutomationStudio && _serviceHub.AutomationStudio.IsEnabled &&
+                    _serviceHub.AutomationStudio.GetActiveTriggerKinds().Contains(AutomationTriggerKind.MonitorTopologyChanged))
+                {
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(BuildAutomationContext(AutomationTriggerKind.MonitorTopologyChanged));
+                }
+            });
+        };
+    }
+
+    private void ConfigureV3Dev5Services(AppSettings s)
+    {
+        if (_serviceHub is null) return;
+
+        // 1. Performance Overlay (#15): strict opt-in OFF default; zero overlay window or telemetry sub when OFF
+        if (s.EnablePerformanceOverlay)
+        {
+            var ov = _serviceHub.PerformanceOverlay;
+            if (!_performanceOverlayEventsWired)
+            {
+                _performanceOverlayEventsWired = true;
+                ov.SnapshotUpdated += OnPerformanceOverlaySnapshotUpdated;
+            }
+            if (!ov.IsEnabled) ov.SetEnabled(true);
+            OnPerformanceOverlaySnapshotUpdated(ov.GetSnapshot());
+        }
+        else
+        {
+            if (_serviceHub.HasCreatedPerformanceOverlay)
+                _serviceHub.PerformanceOverlay.SetEnabled(false);
+            _performanceOverlayWindow?.HideOverlay();
+        }
+
+        // 2. Automation Studio (#14): strict opt-in OFF default; lazy event providers ONLY for active rule triggers
+        if (s.EnableAutomationStudio)
+        {
+            var auto = _serviceHub.AutomationStudio;
+            if (!_automationAdapterWired)
+            {
+                _automationAdapterWired = true;
+                auto.AttachActionAdapter(new AppAutomationActionAdapter(this));
+                auto.ConfigChanged += () => Dispatcher.BeginInvoke(ReconcileAutomationEventProviders);
+            }
+            if (!auto.IsEnabled) auto.SetEnabled(true);
+            ReconcileAutomationEventProviders();
+        }
+        else
+        {
+            StopAutomationEventProviders();
+            if (_serviceHub.HasCreatedAutomationStudio)
+                _serviceHub.AutomationStudio.SetEnabled(false);
+        }
+    }
+
+    private void OnPerformanceOverlaySnapshotUpdated(PerformanceOverlaySnapshot snap)
+    {
+        if (_serviceHub is null) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!snap.IsOverlayVisible)
+            {
+                _performanceOverlayWindow?.HideOverlay();
+                return;
+            }
+            _performanceOverlayWindow ??= new PerformanceOverlayWindow();
+            _performanceOverlayWindow.ApplySnapshot(snap, showWindowOnDesktop: true);
+        });
+    }
+
+    private void ReconcileAutomationEventProviders()
+    {
+        if (_serviceHub is null || !_serviceHub.HasCreatedAutomationStudio || !_serviceHub.AutomationStudio.IsEnabled)
+        {
+            StopAutomationEventProviders();
+            return;
+        }
+
+        var needed = _serviceHub.AutomationStudio.GetActiveTriggerKinds();
+        if (needed.Count == 0)
+        {
+            StopAutomationEventProviders();
+            return;
+        }
+
+        if (!_automationSharedEventsWired)
+        {
+            _automationSharedEventsWired = true;
+            _serviceHub.Profiles.ProfileChanged += (profile, isManual) =>
+            {
+                if (_serviceHub?.HasCreatedAutomationStudio == true && _serviceHub.AutomationStudio.IsEnabled &&
+                    _serviceHub.AutomationStudio.GetActiveTriggerKinds().Contains(AutomationTriggerKind.ProfileChanged))
+                {
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(BuildAutomationContext(AutomationTriggerKind.ProfileChanged));
+                }
+            };
+            _serviceHub.Focus.StateChanged += st =>
+            {
+                if (_serviceHub?.HasCreatedAutomationStudio == true && _serviceHub.AutomationStudio.IsEnabled &&
+                    _serviceHub.AutomationStudio.GetActiveTriggerKinds().Contains(AutomationTriggerKind.PomodoroPhaseChanged))
+                {
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(BuildAutomationContext(AutomationTriggerKind.PomodoroPhaseChanged));
+                }
+            };
+            _serviceHub.Downloads.DownloadCompleted += item =>
+            {
+                if (_serviceHub?.HasCreatedAutomationStudio == true && _serviceHub.AutomationStudio.IsEnabled &&
+                    _serviceHub.AutomationStudio.GetActiveTriggerKinds().Contains(AutomationTriggerKind.DownloadDetected))
+                {
+                    string ext = Path.GetExtension(item.FileName ?? string.Empty);
+                    var ctx = BuildAutomationContext(AutomationTriggerKind.DownloadDetected) with { DownloadExtension = ext };
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(ctx);
+                }
+            };
+        }
+
+        if (needed.Contains(AutomationTriggerKind.MediaPlaybackChanged))
+        {
+            _automationMediaSub ??= _serviceHub.Media.Subscribe("automation-studio-media", snap =>
+            {
+                if (snap.IsPlaying == _automationLastMediaPlaying) return;
+                _automationLastMediaPlaying = snap.IsPlaying;
+                if (_serviceHub?.HasCreatedAutomationStudio == true && _serviceHub.AutomationStudio.IsEnabled)
+                {
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(BuildAutomationContext(AutomationTriggerKind.MediaPlaybackChanged));
+                }
+            }, emitLatestImmediately: false);
+        }
+        else
+        {
+            _automationMediaSub?.Dispose();
+            _automationMediaSub = null;
+        }
+
+        if (needed.Contains(AutomationTriggerKind.TimeSchedule) || needed.Contains(AutomationTriggerKind.CalendarEventDue))
+        {
+            if (_automationScheduleTimer is null)
+            {
+                _automationScheduleTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(20) };
+                _automationScheduleTimer.Tick += (_, _) => TickAutomationSchedule();
+            }
+            if (!_automationScheduleTimer.IsEnabled) _automationScheduleTimer.Start();
+        }
+        else
+        {
+            _automationScheduleTimer?.Stop();
+        }
+
+        if (needed.Contains(AutomationTriggerKind.ForegroundAppChanged) && _monitorService is not null && _focusGuard is not null)
+        {
+            _gamingForegroundProbe ??= new Win32GamingForegroundProbe(_monitorService, _focusGuard);
+            if (_automationForegroundTimer is null)
+            {
+                _automationForegroundTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+                _automationForegroundTimer.Tick += (_, _) =>
+                {
+                    if (_serviceHub?.HasCreatedAutomationStudio != true || !_serviceHub.AutomationStudio.IsEnabled || _gamingForegroundProbe is null)
+                        return;
+                    var fg = _gamingForegroundProbe.ProbeForeground();
+                    if (fg.IsOwnProcess || string.IsNullOrWhiteSpace(fg.ProcessName)) return;
+                    if (string.Equals(fg.ProcessName, _automationLastForegroundProc, StringComparison.OrdinalIgnoreCase)) return;
+                    _automationLastForegroundProc = fg.ProcessName;
+                    var ctx = BuildAutomationContext(AutomationTriggerKind.ForegroundAppChanged) with
+                    {
+                        ForegroundProcessName = fg.ProcessName,
+                        IsForegroundFullscreen = fg.IsExclusiveD3DFullscreen || fg.IsBorderlessFullscreen
+                    };
+                    _ = _serviceHub.AutomationStudio.HandleEventAsync(ctx);
+                };
+            }
+            if (!_automationForegroundTimer.IsEnabled) _automationForegroundTimer.Start();
+        }
+        else
+        {
+            _automationForegroundTimer?.Stop();
+        }
+    }
+
+    private void TickAutomationSchedule()
+    {
+        if (_serviceHub?.HasCreatedAutomationStudio != true || !_serviceHub.AutomationStudio.IsEnabled) return;
+        var now = DateTime.Now;
+        string minuteKey = $"{now:yyyyMMddHHmm}";
+        if (minuteKey == _automationLastMinuteKey) return;
+        _automationLastMinuteKey = minuteKey;
+
+        var needed = _serviceHub.AutomationStudio.GetActiveTriggerKinds();
+        if (needed.Contains(AutomationTriggerKind.TimeSchedule))
+            _ = _serviceHub.AutomationStudio.HandleEventAsync(BuildAutomationContext(AutomationTriggerKind.TimeSchedule));
+        if (needed.Contains(AutomationTriggerKind.CalendarEventDue))
+        {
+            var next = _serviceHub.Calendar.GetNextUpcomingEvent(now);
+            if (next is not null && Math.Abs((now.Date.Add(next.StartLocal.TimeOfDay) - now).TotalMinutes) <= 1.0)
+            {
+                var ctx = BuildAutomationContext(AutomationTriggerKind.CalendarEventDue) with { CalendarCategory = next.Category };
+                _ = _serviceHub.AutomationStudio.HandleEventAsync(ctx);
+            }
+        }
+    }
+
+    private void StopAutomationEventProviders()
+    {
+        _automationMediaSub?.Dispose();
+        _automationMediaSub = null;
+        _automationScheduleTimer?.Stop();
+        _automationForegroundTimer?.Stop();
+    }
+
+    private AutomationEventContext BuildAutomationContext(AutomationTriggerKind triggerKind)
+    {
+        string profile = _serviceHub?.Profiles.ActiveProfile.Id ?? "desktop";
+        bool mediaPlaying = _serviceHub?.Media.Current.IsPlaying ?? false;
+        string focusPhase = _serviceHub?.Focus.CurrentState.Phase.ToString() ?? "Idle";
+        bool gaming = _serviceHub is { HasCreatedGamingMode: true } && _serviceHub.GamingMode.IsGamingActive;
+        int monCount = _monitorService?.GetMonitors().Count ?? 1;
+        return new AutomationEventContext(
+            TriggerKind: triggerKind,
+            LocalNow: DateTime.Now,
+            ActiveProfileId: profile,
+            IsMediaPlaying: mediaPlaying,
+            PomodoroPhase: focusPhase,
+            IsGamingModeActive: gaming,
+            MonitorCount: monCount,
+            ForegroundProcessName: _automationLastForegroundProc);
+    }
+
+    private sealed class AppAutomationActionAdapter(App app) : IAutomationActionAdapter
+    {
+        public async Task<AutomationStepExecutionOutcome> ExecuteStepAsync(AutomationActionStep step, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (app._serviceHub is null || app._settingsStore is null)
+                return new(step.Id, step.Kind, step.Parameter, false, false, null, "ServiceHubUnavailable");
+
+            return await app.Dispatcher.InvokeAsync(() =>
+            {
+                var hub = app._serviceHub!;
+                string p = (step.Parameter ?? string.Empty).Trim();
+                switch (step.Kind)
+                {
+                    case AutomationActionKind.SwitchTheme:
+                        string prevTheme = app._settingsStore!.Current.SelectedThemeId;
+                        ThemeManager.Instance.SelectTheme(p, persist: true, transitionMs: 220);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, prevTheme, $"Theme -> {p}");
+
+                    case AutomationActionKind.ActivateProfile:
+                        string prevProfile = hub.Profiles.ActiveProfile.Id;
+                        bool pOk = hub.Profiles.ActivateManual(p);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, pOk, pOk, prevProfile, pOk ? $"Profile -> {p}" : "ProfileNotFound");
+
+                    case AutomationActionKind.SendNotification:
+                        bool nOk = hub.Notifications.Publish(p, CoreNotificationKind.General, CoreNotificationPriority.Normal, "AutomationStudio");
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, nOk, false, null, nOk ? "Notified" : "Filtered");
+
+                    case AutomationActionKind.StartFocusSession:
+                        int mins = int.TryParse(p, out int m) ? Math.Clamp(m, 1, 180) : 25;
+                        hub.FocusOrchestrator.StartWorkSession(new FocusStartOptions(WorkMinutes: mins, ProjectTag: "Automation"));
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, "stop-focus", $"Focus {mins}m");
+
+                    case AutomationActionKind.StopFocusSession:
+                        hub.FocusOrchestrator.CancelSession();
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, false, null, "FocusStopped");
+
+                    case AutomationActionKind.StartCountdownTimer:
+                        int secs = int.TryParse(p, out int s) ? Math.Clamp(s, 5, 86400) : 60;
+                        var tmr = hub.Timers.Create($"Auto {secs}s", Core.Widgets.TimerMode.Countdown, TimeSpan.FromSeconds(secs));
+                        tmr.Start();
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, false, null, $"Timer {secs}s");
+
+                    case AutomationActionKind.SetPerformanceMode:
+                        string prevMode = hub.Performance.CurrentPolicy.Mode.ToString();
+                        if (!Enum.TryParse<PerformanceMode>(p, ignoreCase: true, out var pm))
+                            return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, false, false, null, "InvalidPerformanceMode");
+                        hub.Performance.SetMode(pm);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, prevMode, $"Perf -> {pm}");
+
+                    case AutomationActionKind.SetQuietNotifications:
+                        bool prevQuiet = hub.NotificationHub.Config.ManualQuietMode;
+                        bool nextQuiet = p.Equals("on", StringComparison.OrdinalIgnoreCase) || p.Equals("true", StringComparison.OrdinalIgnoreCase);
+                        hub.NotificationHub.SetManualQuietMode(nextQuiet);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, prevQuiet.ToString(), $"Quiet -> {nextQuiet}");
+
+                    case AutomationActionKind.MediaControl:
+                        var (mOk, mMsg) = app.RouteInternalCommand($"ik4rus://media/{p.ToLowerInvariant()}");
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, mOk, false, null, mMsg);
+
+                    case AutomationActionKind.TogglePerformanceOverlay:
+                        bool prevOv = app._settingsStore!.Current.EnablePerformanceOverlay;
+                        bool nextOv = p.Equals("show", StringComparison.OrdinalIgnoreCase) ? true
+                            : p.Equals("hide", StringComparison.OrdinalIgnoreCase) ? false
+                            : !prevOv;
+                        app._settingsStore.Update(st => st.EnablePerformanceOverlay = nextOv);
+                        hub.PerformanceOverlay.SetEnabled(nextOv);
+                        app.ConfigureV3Dev5Services(app._settingsStore.Current);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, prevOv.ToString(), $"Overlay -> {nextOv}");
+
+                    case AutomationActionKind.SwitchDesktopSpace:
+                        if (!hub.DesktopSpaces.IsEnabled)
+                            return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, false, false, null, "DesktopSpacesDisabled");
+                        var spRes = hub.DesktopSpaces.SwitchToSpace(
+                            p,
+                            restoreWindowLayout: hub.DesktopLayoutMemory.IsEnabled,
+                            applyTheme: t => ThemeManager.Instance.SelectTheme(t, persist: true, transitionMs: 220),
+                            applyWidgetLayout: w => hub.WidgetLayout.SwitchLayout(w),
+                            applyWindowLayout: l => hub.DesktopLayoutMemory.RestoreNamedLayout(l));
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, spRes.Success, spRes.Success, "rollback-space", spRes.Success ? $"Space -> {spRes.ActiveSpaceId}" : "SpaceFailed");
+
+                    case AutomationActionKind.RestoreApprovedLayout:
+                        if (!hub.DesktopLayoutMemory.IsEnabled)
+                            return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, false, false, null, "DesktopLayoutMemoryDisabled");
+                        var layRes = int.TryParse(p, out int slot) && slot is >= 1 and <= 3
+                            ? hub.DesktopLayoutMemory.RestoreQuickSlot(slot)
+                            : hub.DesktopLayoutMemory.RestoreNamedLayout(p);
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, layRes.AppliedCount > 0, layRes.AppliedCount > 0, "undo-layout", $"Applied {layRes.AppliedCount}");
+
+                    default:
+                        return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, false, false, null, "NotAllowlisted");
+                }
+            }).Task.ConfigureAwait(false);
+        }
+
+        public async Task<(bool Success, string Message)> UndoStepAsync(AutomationActionKind kind, string reversalToken, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (app._serviceHub is null || app._settingsStore is null)
+                return (false, "ServiceHubUnavailable");
+
+            return await app.Dispatcher.InvokeAsync<(bool, string)>(() =>
+            {
+                var hub = app._serviceHub!;
+                switch (kind)
+                {
+                    case AutomationActionKind.SwitchTheme:
+                        ThemeManager.Instance.SelectTheme(reversalToken, persist: true, transitionMs: 220);
+                        return (true, $"Theme restored: {reversalToken}");
+                    case AutomationActionKind.ActivateProfile:
+                        return (hub.Profiles.ActivateManual(reversalToken), $"Profile restored: {reversalToken}");
+                    case AutomationActionKind.StartFocusSession:
+                        hub.FocusOrchestrator.CancelSession();
+                        return (true, "Focus stopped");
+                    case AutomationActionKind.SetPerformanceMode:
+                        if (Enum.TryParse<PerformanceMode>(reversalToken, true, out var pm))
+                        {
+                            hub.Performance.SetMode(pm);
+                            return (true, $"Perf restored: {pm}");
+                        }
+                        return (false, "InvalidToken");
+                    case AutomationActionKind.SetQuietNotifications:
+                        if (bool.TryParse(reversalToken, out bool q))
+                        {
+                            hub.NotificationHub.SetManualQuietMode(q);
+                            return (true, $"Quiet restored: {q}");
+                        }
+                        return (false, "InvalidToken");
+                    case AutomationActionKind.TogglePerformanceOverlay:
+                        if (bool.TryParse(reversalToken, out bool ov))
+                        {
+                            app._settingsStore!.Update(st => st.EnablePerformanceOverlay = ov);
+                            hub.PerformanceOverlay.SetEnabled(ov);
+                            app.ConfigureV3Dev5Services(app._settingsStore.Current);
+                            return (true, $"Overlay restored: {ov}");
+                        }
+                        return (false, "InvalidToken");
+                    case AutomationActionKind.SwitchDesktopSpace:
+                        var rb = hub.DesktopSpaces.RollbackLastSwitch(
+                            applyTheme: t => ThemeManager.Instance.SelectTheme(t, persist: true, transitionMs: 220),
+                            applyWidgetLayout: w => hub.WidgetLayout.SwitchLayout(w),
+                            undoWindowLayout: () => hub.DesktopLayoutMemory.UndoLastRestore());
+                        return (rb.Success, rb.Success ? "Space rolled back" : "RollbackFailed");
+                    case AutomationActionKind.RestoreApprovedLayout:
+                        var u = hub.DesktopLayoutMemory.UndoLastRestore();
+                        return (u.AppliedCount > 0, $"Layout undo: {u.AppliedCount}");
+                    default:
+                        return (false, "NotReversible");
+                }
+            }).Task.ConfigureAwait(false);
+        }
     }
 
     private void CycleWindowPeekFromShortcut()
@@ -3055,6 +3532,10 @@ public partial class App : System.Windows.Application
         _windowPeekOverlayWindow?.Dispose();
         _windowPeekOverlayWindow?.Close();
         _windowPeekOverlayWindow = null;
+        StopAutomationEventProviders();
+        _performanceOverlayWindow?.Dispose();
+        _performanceOverlayWindow?.Close();
+        _performanceOverlayWindow = null;
         _systemMonitorView?.SetPollingActive(false);
         _systemMonitorView?.Dispose();
         _systemMonitorView = null;
@@ -3074,8 +3555,6 @@ public partial class App : System.Windows.Application
         foreach (var pip in _pipWindows.Values.ToList()) { try { pip.Close(); } catch { } }
         _pipWindows.Clear();
         _audioControlService?.Dispose();
-        _systemMonitorView?.Dispose();
-        _systemMonitorView = null;
         _systemMonitorService?.Dispose();
         _dynamicCoreWindow?.StopTracking();
         _hotkeyService?.Dispose();
@@ -3093,8 +3572,6 @@ public partial class App : System.Windows.Application
         _workspacesWindow?.Close();
         _wallpaperHostManager?.Dispose();
         _wallpaperHostManager = null;
-        _windowsIntegration?.Dispose();
-        _windowsIntegration = null;
         _desktopCanvasManager?.Dispose();
         _settingsWindow?.Close();
         _serviceHub?.Dispose();
@@ -3123,6 +3600,10 @@ public partial class App : System.Windows.Application
         _windowPeekOverlayWindow?.Dispose();
         _windowPeekOverlayWindow?.Close();
         _windowPeekOverlayWindow = null;
+        StopAutomationEventProviders();
+        _performanceOverlayWindow?.Dispose();
+        _performanceOverlayWindow?.Close();
+        _performanceOverlayWindow = null;
         _dynamicCoreMediaSub?.Dispose();
         _dynamicCoreMediaSub = null;
         _dynamicCoreSpectrumSub?.Dispose();

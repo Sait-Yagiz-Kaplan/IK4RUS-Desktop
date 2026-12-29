@@ -23,7 +23,9 @@ using IK4RUS.Desktop.Shell.Focus;
 using IK4RUS.Desktop.Shell.Onboarding;
 using IK4RUS.Desktop.Shell.Profiles;
 using IK4RUS.Desktop.Shell.Ambient;
+using IK4RUS.Desktop.Shell.Automation;
 using IK4RUS.Desktop.Shell.Gaming;
+using IK4RUS.Desktop.Shell.Performance;
 using IK4RUS.Desktop.Shell.QuickPreview;
 using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.SmartFolders;
@@ -81,6 +83,8 @@ public partial class SettingsWindow : Window
     private WindowPeekStudioView? _windowPeekStudioView;
     private UniversalPreviewStudioView? _universalPreviewStudioView;
     private SmartFoldersStudioView? _smartFoldersStudioView;
+    private AutomationStudioView? _automationStudioView;
+    private PerformanceOverlayStudioView? _performanceOverlayStudioView;
 
     public V3WorkspaceSuiteView? V3WorkspaceSuite => _v3WorkspaceSuiteView;
     public QuickWheelStudioView? QuickWheelStudio => _quickWheelStudioView;
@@ -90,6 +94,8 @@ public partial class SettingsWindow : Window
     public WindowPeekStudioView? WindowPeekStudio => _windowPeekStudioView;
     public UniversalPreviewStudioView? UniversalPreviewStudio => _universalPreviewStudioView;
     public SmartFoldersStudioView? SmartFoldersStudio => _smartFoldersStudioView;
+    public AutomationStudioView? AutomationStudio => _automationStudioView;
+    public PerformanceOverlayStudioView? PerformanceOverlayStudio => _performanceOverlayStudioView;
     private readonly ObservableCollection<CustomCommandEntry> _customCommands = [];
     private readonly ObservableCollection<CoreSlotItem> _coreSlots = [];
     private readonly ObservableCollection<UserAliasItem> _userAliases = [];
@@ -416,6 +422,16 @@ public partial class SettingsWindow : Window
             _smartFoldersStudioView.ConfigUpdated += SyncV3SuiteToSettings;
             _smartFoldersStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             SmartFoldersStudioHost.Content = _smartFoldersStudioView;
+
+            _automationStudioView = new AutomationStudioView(_serviceHub.AutomationStudio);
+            _automationStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _automationStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            AutomationStudioHost.Content = _automationStudioView;
+
+            _performanceOverlayStudioView = new PerformanceOverlayStudioView(_serviceHub.PerformanceOverlay, _monitorService);
+            _performanceOverlayStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _performanceOverlayStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            PerformanceOverlayStudioHost.Content = _performanceOverlayStudioView;
         }
 
         LocalizationService.Instance.LanguageChanged += ApplyLocalizedTexts;
@@ -441,8 +457,8 @@ public partial class SettingsWindow : Window
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
             new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
-            new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600 gaming mode oyun modu allowlist tam ekran fullscreen bastirma"),
-            new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance"),
+            new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600 gaming mode oyun modu allowlist tam ekran fullscreen bastirma performance overlay performans katmani hud fps sensor"),
+            new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance automation studio otomasyon studyosu kural rules no-code"),
             new("about", NavAbout, "hakkinda about surum version font inter jetbrains mono")
         ]);
     }
@@ -767,11 +783,9 @@ public partial class SettingsWindow : Window
             NotifHubRetentionSlider.Value = Math.Clamp(s.NotificationHubRetentionDays, 1, 90);
             NotifHubMaxItemsSlider.Value = Math.Clamp(s.NotificationHubMaxItems, 20, 1000);
             EnableWinNotifBridgeCheck.IsChecked = s.EnableWindowsNotificationBridge;
-            _universalPreviewStudioView = new UniversalPreviewStudioView(_settingsStore);
-        _universalPreviewStudioView.ConfigUpdated += () => SettingsApplied?.Invoke();
-        UniversalPreviewStudioHost.Content = _universalPreviewStudioView;
+            _universalPreviewStudioView?.Refresh();
 
-        if (_serviceHub is not null)
+            if (_serviceHub is not null)
             {
                 var bridge = _serviceHub.NotificationHub.GetWindowsBridgeStatus();
                 NotifHubBridgeDiagText.Text = LocalizationService.Instance.IsTurkish ? bridge.DiagnosticTr : bridge.DiagnosticEn;
@@ -906,7 +920,8 @@ public partial class SettingsWindow : Window
             ("Universal PiP", new HotkeyBinding(s.PipModifiers, s.PipKey), EnableUniversalPipCheck.IsChecked == true),
             ("Capture Studio", new HotkeyBinding(s.CaptureModifiers, s.CaptureKey), EnableScreenCaptureCheck.IsChecked == true),
             ("Instant Replay", new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey), EnableScreenRecorderCheck.IsChecked == true && EnableInstantReplayCheck.IsChecked == true),
-            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), EnableNotifHubCheck.IsChecked == true)
+            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), EnableNotifHubCheck.IsChecked == true),
+            ("Window Peek", new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey), s.EnableWindowPeek)
         };
 
         var conflicts = GlobalHotkeyService.DetectBindingConflicts(entries);
@@ -1153,7 +1168,8 @@ public partial class SettingsWindow : Window
                 $"Universal PiP: {Fmt(_hotkeyService.UniversalPipStatus)}\n" +
                 $"Capture Studio: {Fmt(_hotkeyService.ScreenCaptureStatus)}\n" +
                 $"Instant Replay: {Fmt(_hotkeyService.InstantReplaySaveStatus)}\n" +
-                $"Notification Hub: {Fmt(_hotkeyService.NotificationHubStatus)}";
+                $"Notification Hub: {Fmt(_hotkeyService.NotificationHubStatus)}\n" +
+                $"Window Peek: {Fmt(_hotkeyService.WindowPeekStatus)}";
         }
     }
 
@@ -2027,6 +2043,17 @@ public partial class SettingsWindow : Window
                 s.EnableSmartFolders = sfCfg.Enabled;
                 s.SmartFoldersEnableWatching = sfCfg.EnableEventWatching;
             }
+            if (_serviceHub.HasCreatedAutomationStudio)
+            {
+                s.EnableAutomationStudio = _serviceHub.AutomationStudio.IsEnabled;
+            }
+            if (_serviceHub.HasCreatedPerformanceOverlay)
+            {
+                var poCfg = _serviceHub.PerformanceOverlay.GetConfig();
+                s.EnablePerformanceOverlay = poCfg.Enabled;
+                s.PerformanceOverlayClickThrough = poCfg.ClickThrough;
+                s.PerformanceOverlayGamingBehavior = poCfg.GamingModeBehavior.ToString();
+            }
         });
         SettingsApplied?.Invoke();
     }
@@ -2046,6 +2073,8 @@ public partial class SettingsWindow : Window
         _windowPeekStudioView?.Dispose();
         _universalPreviewStudioView?.Dispose();
         _smartFoldersStudioView?.Dispose();
+        _automationStudioView?.Dispose();
+        _performanceOverlayStudioView?.Dispose();
         base.OnClosed(e);
     }
 }

@@ -1,5 +1,6 @@
 using IK4RUS.Desktop.Core.Ambient;
 using IK4RUS.Desktop.Core.Audio;
+using IK4RUS.Desktop.Core.Automation;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Corners;
 using IK4RUS.Desktop.Core.Downloads;
@@ -16,6 +17,7 @@ using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Recorder;
 using IK4RUS.Desktop.Core.SmartFolders;
 using IK4RUS.Desktop.Core.Spaces;
+using IK4RUS.Desktop.Core.SystemInfo;
 using IK4RUS.Desktop.Core.Wallpaper;
 using IK4RUS.Desktop.Core.Widgets;
 using IK4RUS.Desktop.Core.Windows;
@@ -99,6 +101,8 @@ public sealed class Ik4rusServiceHub : IDisposable
     private AmbientLightingService? _ambientLighting;
     private WindowPeekService? _windowPeek;
     private SmartFoldersService? _smartFolders;
+    private AutomationStudioService? _automationStudio;
+    private PerformanceOverlayService? _performanceOverlay;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -224,12 +228,29 @@ public sealed class Ik4rusServiceHub : IDisposable
             _settingsStore.DataDirectory,
             enabled: _settingsStore.Current.EnableSmartFolders));
 
+    public AutomationStudioService AutomationStudio => GetOrCreate(ref _automationStudio, () =>
+        new AutomationStudioService(
+            _settingsStore.DataDirectory,
+            actionAdapter: null,
+            enabled: _settingsStore.Current.EnableAutomationStudio));
+
+    public PerformanceOverlayService PerformanceOverlay => GetOrCreate(ref _performanceOverlay, () =>
+        new PerformanceOverlayService(
+            _settingsStore.DataDirectory,
+            Telemetry,
+            () => _monitorService.GetMonitors(),
+            performance: Performance,
+            presentationProvider: null,
+            enabled: _settingsStore.Current.EnablePerformanceOverlay));
+
     public bool HasCreatedPointerServices =>
         _quickWheel is not null || _mouseGestures is not null || _smartCorners is not null || _spotlightCursor is not null;
     public bool HasCreatedGamingMode => _gamingMode is not null;
     public bool HasCreatedAmbientLighting => _ambientLighting is not null;
     public bool HasCreatedWindowPeek => _windowPeek is not null;
     public bool HasCreatedSmartFolders => _smartFolders is not null;
+    public bool HasCreatedAutomationStudio => _automationStudio is not null;
+    public bool HasCreatedPerformanceOverlay => _performanceOverlay is not null;
 
     /// <summary>
     /// Safe non-allocating Audio Focus status accessor so Control Center queries never

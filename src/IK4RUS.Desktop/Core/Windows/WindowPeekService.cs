@@ -339,6 +339,8 @@ public sealed class WindowPeekService : IIk4rusService
             return HidePeek("EmptyTarget");
 
         IReadOnlyList<TrackedWindowInfo> windows;
+        IDisposable? suppressedSub = null;
+        WindowPeekSnapshot? suppressedSnap = null;
         lock (_gate)
         {
             if (!_config.Enabled)
@@ -347,12 +349,15 @@ public sealed class WindowPeekService : IIk4rusService
             var policyStatus = ResolveIdleOrSuppressedLocked(out string policyReason);
             if (policyStatus != WindowPeekStatus.Idle)
             {
-                var sub = ClearActiveLocked(policyStatus, policyReason);
-                var suppressed = BuildSnapshotLocked();
-                sub?.Dispose();
-                PeekChanged?.Invoke(suppressed);
-                return suppressed;
+                suppressedSub = ClearActiveLocked(policyStatus, policyReason);
+                suppressedSnap = BuildSnapshotLocked();
             }
+        }
+        if (suppressedSnap is not null)
+        {
+            suppressedSub?.Dispose();
+            PeekChanged?.Invoke(suppressedSnap);
+            return suppressedSnap;
         }
 
         windows = _windowTracker.GetCachedSnapshot();
@@ -375,6 +380,8 @@ public sealed class WindowPeekService : IIk4rusService
         int? anchorScreenY = null,
         WindowPeekTriggerKind triggerKind = WindowPeekTriggerKind.KeyboardShortcut)
     {
+        IDisposable? suppressedSub = null;
+        WindowPeekSnapshot? suppressedSnap = null;
         lock (_gate)
         {
             if (!_config.Enabled)
@@ -383,12 +390,15 @@ public sealed class WindowPeekService : IIk4rusService
             var policyStatus = ResolveIdleOrSuppressedLocked(out string policyReason);
             if (policyStatus != WindowPeekStatus.Idle)
             {
-                var sub = ClearActiveLocked(policyStatus, policyReason);
-                var suppressed = BuildSnapshotLocked();
-                sub?.Dispose();
-                PeekChanged?.Invoke(suppressed);
-                return suppressed;
+                suppressedSub = ClearActiveLocked(policyStatus, policyReason);
+                suppressedSnap = BuildSnapshotLocked();
             }
+        }
+        if (suppressedSnap is not null)
+        {
+            suppressedSub?.Dispose();
+            PeekChanged?.Invoke(suppressedSnap);
+            return suppressedSnap;
         }
 
         var windows = _windowTracker.RefreshSnapshot();

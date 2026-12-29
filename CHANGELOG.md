@@ -1,5 +1,22 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.5 (Development Preview — Unreleased)
+- **Automation Studio (Feature #14 — Local No-Code Allowlisted Rule Engine):**
+  - Added `AutomationStudioService`, `AutomationRuleValidator`, `AutomationStudioView`, and lazy `App.xaml.cs` shared-service event bridge + allowlisted reversible adapter (`EnableAutomationStudio` strictly OFF by default).
+  - Supports typed triggers (Manual, TimeSchedule, CalendarEventDue, ProfileChanged, MediaPlaybackChanged, PomodoroPhaseChanged, ForegroundAppChanged via safe metadata only, MonitorTopologyChanged, DownloadDetected), typed conditions, and strictly allowlisted IK4RUS actions (zero arbitrary shell, executable, script, file deletion, external messaging, or outbound data transfer).
+  - Enforces explicit per-rule version-bound user authorization with TR/EN impact display for desktop-affecting actions (automatically revoked on rule edit or import), strict serialized JSON import validation, dry-run preview, bounded recursion/rate/cooldown/debounce/time-window guards, self-generated event suppression, cancellation, guarded LIFO undo, non-sensitive history metadata, Settings Studio (`Advanced` tab), TR/EN, and Command Space `> automation studio` / `> automation undo`.
+- **Performance Overlay (Feature #15 — Lightweight Shared-Sensor HUD):**
+  - Added `PerformanceOverlayService`, `PerformanceOverlayGeometry`, `PerformanceOverlayFormatter`, non-activating `PerformanceOverlayWindow`, and `PerformanceOverlayStudioView` (`EnablePerformanceOverlay` strictly OFF by default, lazy).
+  - Shares the single centralized `SharedTelemetryService` (`SystemMonitorService`) with Control Center, Desktop Widgets, and Dynamic Core (zero double polling).
+  - Supports configurable sensors, layouts (`CompactBar`, `DetailedCard`, `MinimalStrip`), corner presets, monitor fallback, negative-origin mixed-DPI clamping, scale, opacity, refresh rate, bounded graph history, units (°C/°F, GiB/MiB, Auto/KB/MB), optional reversible click-through (`WS_EX_TRANSPARENT`), and Gaming Mode policy choices (`SuspendOverlay` / `ThrottleLowOverhead` / `KeepActive`) + unconditional Screen-Off suspension.
+  - Strict FPS honesty: distinguishes unavailable vs UI-only vs supported non-intrusive presentation telemetry; never presents WPF UI callbacks as game FPS; zero game injection, hooks, drivers, admin privileges, or screen capture.
+- **DEV.1–DEV.4 Concrete Integration Fixes:**
+  - Fixed `SettingsWindow.LoadFromCurrentSettings()` recreating `UniversalPreviewStudioView` on every reload (preventing `LanguageChanged` handler leak).
+  - Fixed `WindowPeekService.ShowExplicitPeek`/`CyclePeek` lock-held `PeekChanged` invocations under policy suppression.
+  - Unified `ControlCenterWindow`'s `SystemMonitorView` onto `SharedTelemetryService` (eliminating duplicate `SystemMonitorService` polling).
+  - Added `WindowPeek` hotkey to `SettingsWindow` conflict detection & status summary, wired `DesktopIntegration.TopologyChanged` to `WindowPeek` & `PerformanceOverlay`, and synced persisted `EnableAmbientLighting` state without auto-starting capture.
+- **Verification & Build Hygiene:** Expanded automated suite to `191 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED` (+ Pure Headless Non-UI `10 PASS, 0 FAIL, 8 UNVERIFIED`), `0 Warnings, 0 Errors`, with deterministic sanitized `PathMap` and zero `.pdb` files in portable archives.
+
 ## V3.0-DEV.4 (Development Preview — Unreleased)
 - **DEV.3 Protected Capture Fail-Closed Hardening:**
   - Hardened `Win32DesktopAmbientSampler`, `Win32SafeCaptureBackend`, and `Win32WindowTrackerBackend` to fail closed whenever display affinity, intersecting window bounds, or window enumeration cannot be reliably verified (e.g., elevated/PPL/UIPI windows), and added honest hardware/HDCP overlay limitation transparency in UI and documentation.
