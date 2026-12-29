@@ -3763,4 +3763,484 @@ internal static class V3Tests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    // ==================== V3.0.29 (#16): Quick Wheel Nested Submenu Child Wedge Editor, Persistence, Safety & Mock Routing ====================
+
+    public static void TestV3029QuickWheelNestedSubmenuEditorPersistenceRoutingAndRender(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dev7_qw_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            LocalizationService.Instance.Language = "tr";
+            var wheelSvc = new QuickWheelService(tempDir, enabled: false);
+            var gestureSvc = new MouseGestureService(tempDir, enabled: false);
+            var studio = new QuickWheelStudioView(wheelSvc, gestureSvc);
+
+            // 1. Default global profile & Media submenu preserved at root wedge #2
+            Assert(studio.CurrentSubmenuDepth == 0 && studio.CurrentLevelWedgeCount == 8,
+                $"Expected root depth 0 / 8 wedges, got depth={studio.CurrentSubmenuDepth} count={studio.CurrentLevelWedgeCount}");
+            Assert(studio.EnterSubmenuAtWedge(2), "Must enter default Media submenu at root wedge #2");
+            Assert(studio.CurrentSubmenuDepth == 1 && studio.CurrentLevelWedgeCount == 4,
+                $"Default Media submenu must be depth 1 with 4 wedges, got depth={studio.CurrentSubmenuDepth} count={studio.CurrentLevelWedgeCount}");
+            Assert(studio.PreviewCanvas.RenderedWedgeCount == 4, "Preview canvas must render 4 submenu child wedges");
+            Assert(studio.CurrentBreadcrumbText.Contains("Medya", StringComparison.OrdinalIgnoreCase),
+                $"Breadcrumb must display Media submenu context: '{studio.CurrentBreadcrumbText}'");
+
+            var defaultMediaChildren = studio.GetCurrentLevelWedgesSnapshot();
+            Assert(defaultMediaChildren[0].ActionTarget == "play-pause" &&
+                   defaultMediaChildren[1].ActionTarget == "next" &&
+                   defaultMediaChildren[2].ActionTarget == "mute" &&
+                   defaultMediaChildren[3].ActionTarget == "previous",
+                "Default Media submenu 4 child actions must be preserved");
+
+            // 2. 4/6/8/12 validation at submenu level: reject 5/7, accept 6 -> add child wedge & edit label/icon/action
+            Assert(!studio.SetCurrentLevelWedgeCount(5) && !studio.SetCurrentLevelWedgeCount(7),
+                "Unsupported submenu wedge counts (5, 7) must be rejected");
+            Assert(studio.SetCurrentLevelWedgeCount(6) && studio.CurrentLevelWedgeCount == 6 && studio.PreviewCanvas.RenderedWedgeCount == 6,
+                "Submenu wedge count change to 6 must update model and preview");
+
+            int newSlot = studio.SelectOrExpandEmptyChildSlot();
+            Assert(newSlot == 4, $"Expected first empty child slot at index 4, got {newSlot}");
+
+            // Reject unsafe actions inside nested submenu
+            Assert(!studio.ApplyWedgeEdits("BadShell", QuickWheelActionKind.LaunchApp, @"C:\Windows\System32\powershell.exe", "IconApp"),
+                "Nested child wedge must reject shell executable");
+            Assert(!studio.ApplyWedgeEdits("BadUrl", QuickWheelActionKind.OpenUrl, "javascript:alert(1)", "IconLink"),
+                "Nested child wedge must reject javascript: URL");
+            Assert(!studio.ApplyWedgeEdits("BadKey", QuickWheelActionKind.SafeHotkey, "Win+L", "IconKeyboard"),
+                "Nested child wedge must reject Win+L");
+
+            // Save safe child wedge with custom label + icon
+            Assert(studio.ApplyWedgeEdits("Ses Artır", QuickWheelActionKind.MediaControl, "volume-up", "IconVolume"),
+                "Safe child wedge edit must succeed");
+            var editedChild = studio.GetSelectedWedgeSnapshot();
+            Assert(editedChild is not null && editedChild.LabelTr == "Ses Artır" &&
+                   editedChild.IconKey == "IconVolume" && editedChild.ActionTarget == "volume-up",
+                "Edited child wedge label, icon, and target must match");
+
+            // 3. Nested depth-2 & depth-3 submenus + strict MaxSubmenuDepth (3) guard
+            studio.SelectWedgeForEdit(5);
+            Assert(studio.CreateNestedSubmenuOnSelectedWedge("Araçlar ▸", "IconSliders", childWedgeCount: 4, enterImmediately: true),
+                "Depth-2 nested submenu creation & entry must succeed");
+            Assert(studio.CurrentSubmenuDepth == 2 && studio.CurrentLevelWedgeCount == 4,
+                $"Expected depth 2 with 4 wedges, got depth={studio.CurrentSubmenuDepth} count={studio.CurrentLevelWedgeCount}");
+            Assert(studio.ApplyWedgeEdits("Dokümanlar", QuickWheelActionKind.OpenUrl, "https://example.org/docs", "IconLink"),
+                "Depth-2 child wedge safe HTTPS URL edit must succeed");
+
+            // Create depth-3 submenu on slot 1 of depth-2
+            studio.SelectWedgeForEdit(1);
+            Assert(studio.CreateNestedSubmenuOnSelectedWedge("Derin ▸", "IconWorkspace", childWedgeCount: 4, enterImmediately: true),
+                "Depth-3 nested submenu creation & entry must succeed");
+            Assert(studio.CurrentSubmenuDepth == 3, $"Expected depth 3, got {studio.CurrentSubmenuDepth}");
+            Assert(studio.ApplyWedgeEdits("Ayarlar", QuickWheelActionKind.Ik4rusAction, "settings", "IconSliders"),
+                "Depth-3 leaf action edit must succeed");
+
+            // At depth 3 (MaxSubmenuDepth), creating another nested submenu MUST be rejected!
+            studio.SelectWedgeForEdit(2);
+            Assert(!studio.CreateNestedSubmenuOnSelectedWedge("TooDeep", "IconSpark", childWedgeCount: 4, enterImmediately: true),
+                "Submenu creation beyond MaxSubmenuDepth (3) must be blocked");
+            Assert(!studio.ApplyWedgeEdits("TooDeep", QuickWheelActionKind.Submenu, string.Empty, "IconSpark"),
+                "Setting ActionKind=Submenu at MaxSubmenuDepth must be blocked");
+
+            // Delete/clear a child wedge cleanly
+            studio.SelectWedgeForEdit(0);
+            Assert(studio.ClearSelectedWedge(), "Clearing depth-3 child wedge must succeed");
+            var cleared = studio.GetSelectedWedgeSnapshot();
+            Assert(cleared is not null && cleared.ActionKind == QuickWheelActionKind.None && string.IsNullOrEmpty(cleared.ActionTarget),
+                "Cleared child wedge must reset to ActionKind.None");
+
+            // Re-populate slot 0 so persistence & routing tests verify depth-3 action too
+            Assert(studio.ApplyWedgeEdits("Ayarlar", QuickWheelActionKind.Ik4rusAction, "settings", "IconSliders"),
+                "Re-editing cleared depth-3 child slot must succeed");
+
+            // 4. Back navigation, breadcrumb jump & profile context switch reset
+            Assert(studio.NavigateSubmenuBack() && studio.CurrentSubmenuDepth == 2, "Back must return from depth 3 to 2");
+            Assert(studio.NavigateSubmenuBack() && studio.CurrentSubmenuDepth == 1, "Back must return from depth 2 to 1");
+            studio.NavigateToSubmenuDepth(0);
+            Assert(studio.CurrentSubmenuDepth == 0 && studio.CurrentLevelWedgeCount == 8, "Breadcrumb jump to depth 0 must return to root");
+
+            Assert(studio.SelectProfileById("app-vscode") && studio.CurrentSubmenuDepth == 0 && studio.CurrentLevelWedgeCount == 6,
+                "Switching to VS Code profile must reset submenu depth and display 6 wedges");
+            Assert(studio.SelectProfileById("global-default") && studio.CurrentLevelWedgeCount == 8,
+                "Switching back to Global profile must restore 8-wedge root context");
+
+            // 5. Malformed cycle & ID-cycle prevention in validator and TrySaveProfile
+            var cyclicProfile = wheelSvc.ResolveProfileForApp(null);
+            var cyclicWedge = new QuickWheelWedge
+            {
+                Id = "cyc-1",
+                LabelTr = "Cycle",
+                LabelEn = "Cycle",
+                ActionKind = QuickWheelActionKind.Submenu
+            };
+            cyclicWedge.SubmenuWedges.Add(cyclicWedge);
+            cyclicProfile.Wedges[0] = cyclicWedge;
+            Assert(!QuickWheelActionSafetyValidator.ValidateProfileTree(cyclicProfile).IsAllowed,
+                "ValidateProfileTree must reject self-referential submenu cycle");
+            Assert(!wheelSvc.TrySaveProfile(cyclicProfile, out _, out string? cycErr) && !string.IsNullOrEmpty(cycErr),
+                "TrySaveProfile must reject cyclic submenu without corrupting disk");
+
+            var idCycleProfile = wheelSvc.ResolveProfileForApp(null);
+            idCycleProfile.Wedges[0] = new QuickWheelWedge
+            {
+                Id = "dup-ancestor",
+                LabelTr = "Parent",
+                LabelEn = "Parent",
+                ActionKind = QuickWheelActionKind.Submenu,
+                SubmenuWedges =
+                [
+                    new QuickWheelWedge { Id = "dup-ancestor", LabelTr = "Child", LabelEn = "Child", ActionKind = QuickWheelActionKind.None },
+                    QuickWheelService.CreateEmptyWedge(2),
+                    QuickWheelService.CreateEmptyWedge(3),
+                    QuickWheelService.CreateEmptyWedge(4)
+                ]
+            };
+            Assert(!wheelSvc.TrySaveProfile(idCycleProfile, out _, out _),
+                "TrySaveProfile must reject ancestor-descendant ID cycle");
+
+            // 6. Persistence reload from disk preserves full 3-level nested tree
+            var reloadedSvc = new QuickWheelService(tempDir, enabled: true);
+            var reloadedStudio = new QuickWheelStudioView(reloadedSvc, gestureSvc);
+            Assert(reloadedStudio.EnterSubmenuAtWedge(2) && reloadedStudio.CurrentLevelWedgeCount == 6,
+                "Reloaded Media submenu must retain 6 child wedges");
+            var reloadedChildren = reloadedStudio.GetCurrentLevelWedgesSnapshot();
+            Assert(reloadedChildren[4].ActionTarget == "volume-up" && reloadedChildren[4].IconKey == "IconVolume",
+                "Reloaded depth-1 child wedge must persist label/icon/action");
+            Assert(reloadedStudio.EnterSubmenuAtWedge(5) && reloadedStudio.CurrentSubmenuDepth == 2,
+                "Reloaded depth-2 submenu must open cleanly");
+            Assert(reloadedStudio.GetCurrentLevelWedgesSnapshot()[0].ActionTarget == "https://example.org/docs",
+                "Reloaded depth-2 child HTTPS URL must persist");
+            Assert(reloadedStudio.EnterSubmenuAtWedge(1) && reloadedStudio.CurrentSubmenuDepth == 3,
+                "Reloaded depth-3 submenu must open cleanly");
+            Assert(reloadedStudio.GetCurrentLevelWedgesSnapshot()[0].ActionTarget == "settings",
+                "Reloaded depth-3 child action must persist");
+
+            // 7. Runtime child click/release routing through SharedPointerCoordinator with safe synthetic mocks (ZERO OS hook)
+            var mon = new MonitorInfoModel(IntPtr.Zero, 1, @"\\.\DISPLAY1", "1080p", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+            var hookSrc = new SyntheticPointerInputSource();
+            var env = new SyntheticPointerEnvironment { Monitors = { mon }, Foreground = new("notepad", false, false, false) };
+            var adapters = new RecordingPointerAdapters();
+            var executor = new ValidatedPointerActionExecutor(adapters, adapters, adapters, adapters, adapters);
+            var corners = new SmartCornersService(tempDir, enabled: false);
+            var spotlight = new SpotlightCursorService(tempDir, enabled: false);
+
+            using (var coord = new SharedPointerCoordinator(hookSrc, env, reloadedSvc, gestureSvc, corners, spotlight, executor))
+            {
+                // Hold middle button at (960,540) to open root wheel
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonDown, PointerButton.Middle, 960, 540, 1000));
+                coord.Tick(1250);
+                Assert(reloadedSvc.IsSessionOpen && reloadedSvc.SubmenuDepth == 0, "Root wheel must open via synthetic hold");
+
+                // Move East (wedge 2 of 8 = Media submenu) & release middle button -> enters depth 1
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.Move, PointerButton.None, 1080, 540, 1280));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonUp, PointerButton.Middle, 1080, 540, 1300));
+                Assert(reloadedSvc.IsSessionOpen && reloadedSvc.SubmenuDepth == 1, "Releasing on Media wedge must open depth-1 submenu");
+
+                // In 6-wedge Media submenu, wedge 5 is at 300 deg (North-West: dx = -104, dy = -60) -> click/release opens depth-2 submenu!
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.Move, PointerButton.None, 856, 480, 1350));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonDown, PointerButton.Left, 856, 480, 1360));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonUp, PointerButton.Left, 856, 480, 1380));
+                Assert(reloadedSvc.IsSessionOpen && reloadedSvc.SubmenuDepth == 2, "Clicking depth-2 submenu child wedge must open depth 2");
+
+                // Right-click navigates back from depth 2 -> depth 1, then re-enter depth 2
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonDown, PointerButton.Right, 960, 540, 1400));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonUp, PointerButton.Right, 960, 540, 1410));
+                Assert(reloadedSvc.IsSessionOpen && reloadedSvc.SubmenuDepth == 1, "Right-click must navigate back to depth 1");
+
+                // Re-enter depth 2 (wedge 5 of 6)
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.Move, PointerButton.None, 856, 480, 1430));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonDown, PointerButton.Left, 856, 480, 1440));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonUp, PointerButton.Left, 856, 480, 1450));
+                Assert(reloadedSvc.SubmenuDepth == 2, "Re-entering depth 2 must succeed");
+
+                // Click North (wedge 0 of 4 = https://example.org/docs) -> routes through mock URL adapter!
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.Move, PointerButton.None, 960, 420, 1470));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonDown, PointerButton.Left, 960, 420, 1480));
+                hookSrc.Emit(new PointerInputEvent(PointerEventKind.ButtonUp, PointerButton.Left, 960, 420, 1490));
+                Assert(!reloadedSvc.IsSessionOpen && adapters.OpenedUrls.Contains("https://example.org/docs"),
+                    "Clicking depth-2 child wedge must execute safe URL action through mock adapter");
+            }
+
+            // 8. TR/EN localization, Accessibility & Controlled Dark/Light offscreen render while nested
+            foreach (string lang in new[] { "tr", "en" })
+            {
+                LocalizationService.Instance.Language = lang;
+                reloadedStudio.RefreshFromServices();
+                Assert(!string.IsNullOrWhiteSpace(reloadedStudio.CurrentBreadcrumbText), $"Breadcrumb empty in {lang}");
+            }
+            foreach (string themeId in new[] { "pistachio", "porcelain" })
+            {
+                ThemeManager.Instance.SelectTheme(themeId, persist: false, transitionMs: 0);
+                reloadedStudio.Measure(new Size(860, 620));
+                reloadedStudio.Arrange(new Rect(0, 0, 860, 620));
+                reloadedStudio.UpdateLayout();
+                Assert(reloadedStudio.ActualWidth > 0 && reloadedStudio.PreviewCanvas.ActualWidth > 0,
+                    $"QuickWheelStudioView failed offscreen render in {themeId}");
+            }
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            reloadedStudio.Dispose();
+            studio.Dispose();
+        }
+        finally
+        {
+            LocalizationService.Instance.Language = "tr";
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.30 (#5): Workspace Memory Startup Prompt, Opt-In Adapter, Live Restore UI & Single-Instance ====================
+
+    public static void TestV3030WorkspaceMemoryStartupPromptAndLiveRestoreRouting(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dev7_wm_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            LocalizationService.Instance.Language = "tr";
+            var primary = new LayoutMonitorInfo(@"\\.\DISPLAY1", 1, true, new LayoutArea(0, 0, 1920, 1040), 96, 96);
+            var side = new LayoutMonitorInfo(@"\\.\DISPLAY2", 2, false, new LayoutArea(1920, 0, 1920, 1040), 120, 120);
+            var monitors = new[] { primary, side };
+
+            // 1. Startup argument parser & Win32WorkspaceStartupAdapter executable validator (zero OS registry access!)
+            Assert(WorkspaceMemoryStartupCoordinator.HasStartupRestorePromptArgument(["--workspace-restore-prompt"]),
+                "Exact --workspace-restore-prompt arg must match");
+            Assert(WorkspaceMemoryStartupCoordinator.HasStartupRestorePromptArgument(["--other", "--WORKSPACE-RESTORE-PROMPT"]),
+                "Case-insensitive --workspace-restore-prompt arg must match");
+            Assert(!WorkspaceMemoryStartupCoordinator.HasStartupRestorePromptArgument(["--smoke-seconds", "5"]),
+                "Unrelated args must not trigger workspace restore prompt");
+
+            foreach (string unsafeExe in new[]
+            {
+                "",
+                @"C:\Windows\System32\cmd.exe",
+                @"C:\Windows\System32\powershell.exe",
+                @"\\fileserver\share\app.exe",
+                @"C:\Apps\..\evil.exe",
+                @"C:\Apps\startup.ps1",
+                @"C:\Apps\IK4RUS.Desktop.exe & calc.exe"
+            })
+            {
+                Assert(!Win32WorkspaceStartupAdapter.ValidateStartupExecutablePath(unsafeExe).IsAllowed,
+                    $"Startup executable validator must reject unsafe path: '{unsafeExe}'");
+            }
+            Assert(Win32WorkspaceStartupAdapter.ValidateStartupExecutablePath(@"C:\Apps\IK4RUS\IK4RUS.Desktop.exe").IsAllowed,
+                "Safe rooted .exe path must pass startup executable validator");
+
+            // 2. Single-instance guard mutex + workspace restore prompt message registration (isolated test mutex)
+            string testMutex = @"Local\IK4RUS_Dev7_Test_" + Guid.NewGuid().ToString("N");
+            using (var gPrimary = new IK4RUS.Desktop.Core.Lifecycle.SingleInstanceGuard(testMutex))
+            {
+                using var gSecondary = new IK4RUS.Desktop.Core.Lifecycle.SingleInstanceGuard(testMutex);
+                Assert(gPrimary.IsPrimaryInstance && !gSecondary.IsPrimaryInstance,
+                    "SingleInstanceGuard must enforce primary vs secondary instance");
+            }
+
+            // 3. Seed restart-safe persisted snapshot on disk (never stores HWNDs/PIDs)
+            var seedStartup = new InMemoryWorkspaceStartupAdapter();
+            var seedLauncher = new MockWorkspaceMemoryLauncher();
+            using (var seedSvc = new WorkspaceMemoryService(tempDir, seedStartup, seedLauncher, enabled: true))
+            {
+                var snap = seedSvc.CaptureSnapshot("Dev7 Session",
+                [
+                    LayoutWindowEntry.Create(new LayoutWindowIdentity(1111, 2111, "Chrome_WidgetWin_1", @"C:\Program Files\Code\Code.exe"),
+                        "Repo — VS Code", primary, new LayoutArea(60, 60, 1100, 820)),
+                    LayoutWindowEntry.Create(new LayoutWindowIdentity(1112, 2112, "Notepad", @"C:\Windows\System32\notepad.exe"),
+                        "Scratch Notes", side, new LayoutArea(1980, 40, 800, 620), windowState: TrackedWindowState.Maximized),
+                    LayoutWindowEntry.Create(new LayoutWindowIdentity(1113, 2113, "CabinetWClass", @"C:\Users\Public\Documents"),
+                        "Public Docs", primary, new LayoutArea(300, 200, 700, 500)),
+                    LayoutWindowEntry.Create(new LayoutWindowIdentity(1114, 2114, "ConsoleWindowClass", @"C:\Windows\System32\powershell.exe"),
+                        "Shell", primary, new LayoutArea(100, 100, 600, 400))
+                ]);
+                Assert(snap is not null && snap.Entries.Count == 4, "Seed snapshot must capture 4 entries");
+            }
+            string rawJson = File.ReadAllText(Path.Combine(tempDir, "workspace_memory.json"));
+            Assert(!rawJson.Contains("1111", StringComparison.Ordinal) && !rawJson.Contains("2111", StringComparison.Ordinal),
+                "Persisted workspace_memory.json must never contain HWNDs or PIDs");
+
+            // 4. Reload through SettingsStore + Ik4rusServiceHub + SettingsWindow + V3WorkspaceSuiteView using INJECTED fakes ONLY
+            var settingsStore = new SettingsStore(Path.Combine(tempDir, "settings.json"));
+            settingsStore.Load();
+            Assert(!settingsStore.Current.EnableWorkspaceMemory && !settingsStore.Current.WorkspaceMemoryAutoPromptStartup,
+                "Workspace Memory and Startup Restore Prompt must default strictly OFF");
+
+            var fakeStartup = new InMemoryWorkspaceStartupAdapter();
+            var fakeLauncher = new MockWorkspaceMemoryLauncher();
+            var fakeBackend = new DelayedWindowSpawningBackend();
+
+            // Pre-existing reused app A (shifted position) + unrelated Calculator window
+            var liveA = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(5101, 8101, "Chrome_WidgetWin_1", @"C:\Program Files\Code\Code.exe"),
+                "Repo — VS Code", primary, new LayoutArea(420, 240, 720, 520));
+            var unrelated = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(5998, 8998, "CalcFrame", @"C:\Apps\Calculator.exe"),
+                "Calculator", primary, new LayoutArea(10, 10, 360, 460));
+            fakeBackend.LiveWindows.Add(liveA);
+            fakeBackend.LiveWindows.Add(unrelated);
+
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(
+                settingsStore,
+                monSvc,
+                workspaceStartupAdapter: fakeStartup,
+                workspaceLauncher: fakeLauncher,
+                workspaceLayoutBackend: fakeBackend);
+
+            // When disabled, --workspace-restore-prompt MUST NOT enable or launch anything
+            var disabledOutcome = WorkspaceMemoryStartupCoordinator.EvaluateStartupPrompt(
+                hub.WorkspaceMemory, ["--workspace-restore-prompt"]);
+            Assert(disabledOutcome.Status == WorkspaceStartupPromptStatus.Disabled &&
+                   fakeLauncher.LaunchedApps.Count == 0 && fakeStartup.SetCallCount == 0,
+                "Startup prompt must be ignored when Workspace Memory is disabled");
+
+            // Enable Workspace Memory cleanly (still zero startup adapter mutation!)
+            hub.WorkspaceMemory.Configure(enabled: true, requireExplicitConfirmation: true, autoPromptOnStartup: false);
+            Assert(fakeStartup.SetCallCount == 0 && !fakeStartup.IsRegistered,
+                "Enabling Workspace Memory alone must NOT modify startup registration");
+
+            var suiteView = new V3WorkspaceSuiteView(
+                hub.DesktopLayoutMemory,
+                hub.DesktopSpaces,
+                hub.WorkspaceMemory,
+                layoutBackend: fakeBackend,
+                monitorProvider: () => monitors,
+                retryDelayAsync: (_, _) => Task.CompletedTask,
+                restoreOptions: new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 4, RetryDelayMs: 1, RestoreWindowLayout: true));
+
+            // 5. Intentional opt-in startup control in Settings UI -> invokes injected startup adapter ONLY on explicit action
+            Assert(suiteView.TrySetStartupRestorePrompt(true) && fakeStartup.SetCallCount == 1 && fakeStartup.IsRegistered,
+                "Intentional user opt-in must register startup prompt through injected adapter");
+            Assert(suiteView.TrySetStartupRestorePrompt(false) && fakeStartup.SetCallCount == 2 && !fakeStartup.IsRegistered,
+                "Intentional user opt-out must unregister startup prompt cleanly");
+
+            // 6. Real --workspace-restore-prompt routing -> opens preview/prompt ONLY, ZERO launches, ZERO placements
+            int promptUiOpened = 0;
+            var startupOutcome = WorkspaceMemoryStartupCoordinator.EvaluateStartupPrompt(
+                hub.WorkspaceMemory,
+                ["--workspace-restore-prompt"],
+                liveWindows: fakeBackend.LiveWindows,
+                openPromptUi: _ =>
+                {
+                    promptUiOpened++;
+                    suiteView.ShowStartupRestorePrompt(fakeBackend.LiveWindows);
+                });
+            Assert(startupOutcome.Status == WorkspaceStartupPromptStatus.PromptReady &&
+                   promptUiOpened == 1 &&
+                   suiteView.IsStartupPromptActive &&
+                   suiteView.CanExecuteRestore &&
+                   fakeLauncher.LaunchedApps.Count == 0 &&
+                   fakeLauncher.OpenedFolders.Count == 0 &&
+                   fakeBackend.AppliedPlacements.Count == 0,
+                "Startup prompt arg must show preview ONLY and NEVER auto-launch or move windows");
+
+            // 7. User declines startup prompt -> honored, zero launches, tokens revoked
+            int declinedEvents = 0;
+            suiteView.RestoreDeclined += () => declinedEvents++;
+            suiteView.DeclineRestorePrompt();
+            Assert(declinedEvents == 1 && !suiteView.IsStartupPromptActive && !suiteView.CanExecuteRestore &&
+                   fakeLauncher.LaunchedApps.Count == 0 && fakeLauncher.OpenedFolders.Count == 0,
+                "Declining startup prompt must cancel cleanly with zero launches");
+
+            // 8. Version-safe dry-run check: mutating snapshot externally after preview invalidates restore
+            var previewForStale = suiteView.ShowStartupRestorePrompt(fakeBackend.LiveWindows);
+            Assert(previewForStale is not null, "Preview must load");
+            var snapReloaded = hub.WorkspaceMemory.GetLatestSnapshot()!;
+            hub.WorkspaceMemory.SetEntryEnabled(snapReloaded.Id, snapReloaded.Entries[0].Id, false);
+            hub.WorkspaceMemory.SetEntryEnabled(snapReloaded.Id, snapReloaded.Entries[0].Id, true);
+            var staleResult = suiteView.ExecuteApprovedRestoreAsync().GetAwaiter().GetResult();
+            Assert(!staleResult.Executed && staleResult.Reason == "SnapshotVersionMismatch" &&
+                   fakeLauncher.LaunchedApps.Count == 0,
+                $"Stale preview must be rejected with SnapshotVersionMismatch, got {staleResult.Reason}");
+
+            // 9. Per-app selection + Approve & Restore + existing window match + bounded retry + partial status + one-use enforcement
+            var previewFresh = suiteView.ShowStartupRestorePrompt(fakeBackend.LiveWindows);
+            Assert(previewFresh is not null && previewFresh.ReusableCount == 1 && previewFresh.LaunchableCount == 2 && previewFresh.BlockedCount == 1,
+                $"Unexpected preview counts: reuse={previewFresh?.ReusableCount} launch={previewFresh?.LaunchableCount} blocked={previewFresh?.BlockedCount}");
+
+            // Explicitly uncheck Folder C (entry index 2) so user decline is honored per-app!
+            string folderEntryId = snapReloaded.Entries[2].Id;
+            Assert(suiteView.SetPreviewEntryApproval(folderEntryId, false), "Must uncheck Folder C in UI");
+
+            // Spawn Notepad B on retry capture call (fakeBackend.CaptureCalls will advance during ExecuteRestoreSessionAsync)
+            int baseCalls = fakeBackend.CaptureCalls;
+            var spawnedB = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(6202, 9202, "Notepad", @"C:\Windows\System32\notepad.exe"),
+                "Scratch Notes", primary, new LayoutArea(120, 120, 500, 400));
+            fakeBackend.SpawnOnCaptureCall[baseCalls + 3] = [spawnedB];
+
+            var liveResult = suiteView.ExecuteApprovedRestoreAsync().GetAwaiter().GetResult();
+            Assert(liveResult.Executed && liveResult.Reason == "Completed", $"Authorized restore failed: {liveResult.Reason}");
+            Assert(liveResult.ReusedCount == 1 && liveResult.LaunchedCount == 1 && liveResult.PlacedCount == 2,
+                $"Expected 1 reused, 1 launched, 2 placed; got reuse={liveResult.ReusedCount} launch={liveResult.LaunchedCount} placed={liveResult.PlacedCount}");
+            Assert(liveResult.DeclinedCount == 1 && liveResult.BlockedCount == 1,
+                $"Expected 1 declined (Folder C) and 1 blocked (powershell.exe); got declined={liveResult.DeclinedCount} blocked={liveResult.BlockedCount}");
+            Assert(fakeLauncher.LaunchedApps.SequenceEqual([@"C:\Windows\System32\notepad.exe"]) && fakeLauncher.OpenedFolders.Count == 0,
+                "Only approved safe app (notepad.exe) must launch; declined folder & unsafe shell must not launch");
+            Assert(fakeBackend.AppliedPlacements.All(p => p.Id.Handle != unrelated.Id.Handle),
+                "Unrelated Calculator window must NEVER be touched");
+            Assert(suiteView.WorkspaceRestoreResultText.Contains("Kısmi", StringComparison.OrdinalIgnoreCase),
+                $"TR partial status expected, got: '{suiteView.WorkspaceRestoreResultText}'");
+
+            // One-use enforcement: pressing restore again without a new preview must be refused with zero new launches
+            var repeatAttempt = suiteView.ExecuteApprovedRestoreAsync().GetAwaiter().GetResult();
+            Assert(!repeatAttempt.Executed && repeatAttempt.Reason == "PreviewRequiredBeforeRestore" && fakeLauncher.LaunchedApps.Count == 1,
+                "Consumed preview/token must require a fresh preview before any subsequent restore");
+
+            // 10. Bounded retry cancellation through CancelActiveRestore()
+            var cancelBackend = new DelayedWindowSpawningBackend();
+            var cancelLauncher = new MockWorkspaceMemoryLauncher();
+            using var cancelSvc = new WorkspaceMemoryService(tempDir, new InMemoryWorkspaceStartupAdapter(), cancelLauncher, enabled: true);
+            var cancelCtsView = new V3WorkspaceSuiteView(
+                hub.DesktopLayoutMemory,
+                hub.DesktopSpaces,
+                cancelSvc,
+                layoutBackend: cancelBackend,
+                monitorProvider: () => monitors,
+                retryDelayAsync: async (_, ct) => await Task.Delay(500, ct),
+                restoreOptions: new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 5, RetryDelayMs: 500, RestoreWindowLayout: true));
+
+            LocalizationService.Instance.Language = "en";
+            cancelCtsView.ShowStartupRestorePrompt([]);
+            var restoreTask = cancelCtsView.ExecuteApprovedRestoreAsync();
+            cancelCtsView.CancelActiveRestore();
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            restoreTask.ContinueWith(_ => cancelCtsView.Dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            var cancelResult = restoreTask.GetAwaiter().GetResult();
+            Assert(cancelResult.Reason == "Cancelled", $"Expected Cancelled result, got {cancelResult.Reason}");
+            Assert(cancelCtsView.WorkspaceRestoreResultText.Contains("Cancelled", StringComparison.OrdinalIgnoreCase),
+                $"EN cancelled status expected, got: '{cancelCtsView.WorkspaceRestoreResultText}'");
+
+            // 11. SettingsWindow hosting + TR/EN + Controlled Dark/Light offscreen render
+            using var hk = new GlobalHotkeyService();
+            var settingsWin = new SettingsWindow(settingsStore, monSvc, hk, serviceHub: hub);
+            settingsWin.ShowWorkspaceRestoreStartupPrompt();
+            Assert(settingsWin.V3WorkspaceSuite is not null && settingsWin.V3WorkspaceSuite.IsStartupPromptActive,
+                "SettingsWindow.ShowWorkspaceRestoreStartupPrompt must activate startup prompt UI without launching apps");
+
+            foreach (string themeId in new[] { "pistachio", "porcelain" })
+            {
+                ThemeManager.Instance.SelectTheme(themeId, persist: false, transitionMs: 0);
+                suiteView.ShowStartupRestorePrompt(fakeBackend.LiveWindows);
+                suiteView.Measure(new Size(820, 560));
+                suiteView.Arrange(new Rect(0, 0, 820, 560));
+                suiteView.UpdateLayout();
+                Assert(suiteView.ActualWidth > 0 && suiteView.ActualHeight > 0,
+                    $"V3WorkspaceSuiteView failed offscreen render in {themeId}");
+            }
+
+            settingsWin.Close();
+            cancelCtsView.Dispose();
+            suiteView.Dispose();
+        }
+        finally
+        {
+            LocalizationService.Instance.Language = "tr";
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

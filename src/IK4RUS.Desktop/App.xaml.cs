@@ -403,11 +403,16 @@ public partial class App : System.Windows.Application
             await Task.Delay(220);
         }
 
-        // Enforce version-independent single instance; secondary launch wakes existing Command Space and exits cleanly
+        // Enforce version-independent single instance; secondary launch wakes existing Command Space
+        // (or forwards --workspace-restore-prompt preview prompt ONLY) and exits cleanly
+        bool hasWorkspaceRestorePromptArg = WorkspaceMemoryStartupCoordinator.HasStartupRestorePromptArgument(e.Args);
         _singleInstanceGuard = new SingleInstanceGuard();
         if (!_singleInstanceGuard.IsPrimaryInstance)
         {
-            _singleInstanceGuard.NotifyExistingInstance();
+            if (hasWorkspaceRestorePromptArg)
+                _singleInstanceGuard.NotifyExistingInstanceForWorkspaceRestorePrompt();
+            else
+                _singleInstanceGuard.NotifyExistingInstance();
             _singleInstanceGuard.Dispose();
             Shutdown(0);
             return;
@@ -424,6 +429,10 @@ public partial class App : System.Windows.Application
                     cmd.Activate();
             });
         };
+        _singleInstanceGuard.WorkspaceRestorePromptReceived += () =>
+        {
+            Dispatcher.BeginInvoke(HandleWorkspaceRestorePromptInvocation);
+        };
         _singleInstanceGuard.GracefulShutdownRequested += () => Dispatcher.BeginInvoke(ShutdownCleanly);
         _singleInstanceGuard.StartListening();
 
@@ -438,7 +447,15 @@ public partial class App : System.Windows.Application
 
         _monitorService = new MonitorService();
         _audioControlService = new WindowsAudioControlService();
-        _serviceHub = new Ik4rusServiceHub(_settingsStore, _monitorService, _audioControlService);
+        // Production live startup & launcher adapters are strictly opt-in and perform zero registry/process mutations
+        // until an explicit user toggle or one-time per-app confirmed restore action.
+        _serviceHub = new Ik4rusServiceHub(
+            _settingsStore,
+            _monitorService,
+            _audioControlService,
+            workspaceStartupAdapter: new Win32WorkspaceStartupAdapter(),
+            workspaceLauncher: new Win32SafeWorkspaceLauncher(),
+            useLiveWin32WorkspaceLayoutBackend: true);
         _focusGuard = new ForegroundFocusGuard();
         _hotkeyService = new GlobalHotkeyService();
         _appIndexer = new AppIndexer();
@@ -702,10 +719,15 @@ public partial class App : System.Windows.Application
         ApplyAllSettings(notifySaved: false, notifyHotkeyConflicts: true);
 
         // Handle optional user-initiated Explorer context menu CLI actions (--shelf-add, --quick-preview, --set-wallpaper, --open-theme)
+        // or opt-in Workspace Memory startup restore preview prompt (--workspace-restore-prompt: strictly preview ONLY, zero auto-launch)
         var shellCmd = ExplorerShellCommandParser.TryParse(e.Args);
         if (shellCmd is not null)
         {
             HandleExplorerShellCommand(shellCmd);
+        }
+        else if (hasWorkspaceRestorePromptArg)
+        {
+            HandleWorkspaceRestorePromptStartup(e.Args);
         }
         else if (OnboardingAndTemplatesEngine.ShouldShowFirstRun(_settingsStore.Current) &&
                  !e.Args.Any(a => a.StartsWith("--smoke", StringComparison.OrdinalIgnoreCase)))
@@ -1957,6 +1979,12 @@ public partial class App : System.Windows.Application
             return (true, string.Empty);
         }
 
+        if (path == "workspace-memory/prompt")
+        {
+            HandleWorkspaceRestorePromptInvocation();
+            return (true, loc.IsTurkish ? "Çalışma Alanı Hafızası önizlemesi açıldı" : "Workspace Memory restore preview opened");
+        }
+
         if (path == "settings/shortcuts")
         {
             OpenSettings("shortcuts");
@@ -2559,6 +2587,33 @@ public partial class App : System.Windows.Application
         if (!string.IsNullOrEmpty(initialTab)) _settingsWindow.SelectTab(initialTab);
         if (!_settingsWindow.IsVisible) _settingsWindow.Show();
         _settingsWindow.Activate();
+    }
+
+    private void HandleWorkspaceRestorePromptStartup(string[] args)
+    {
+        if (_serviceHub is null) return;
+        WorkspaceMemoryStartupCoordinator.EvaluateStartupPrompt(
+            _serviceHub.WorkspaceMemory,
+            args,
+            liveWindows: null,
+            openPromptUi: _ =>
+            {
+                OpenSettings("workspaces");
+                _settingsWindow?.ShowWorkspaceRestoreStartupPrompt();
+            });
+    }
+
+    private void HandleWorkspaceRestorePromptInvocation()
+    {
+        if (_serviceHub is null) return;
+        WorkspaceMemoryStartupCoordinator.EvaluatePromptInvocation(
+            _serviceHub.WorkspaceMemory,
+            liveWindows: null,
+            openPromptUi: _ =>
+            {
+                OpenSettings("workspaces");
+                _settingsWindow?.ShowWorkspaceRestoreStartupPrompt();
+            });
     }
 
     private void HandleExplorerShellCommand(ExplorerShellCommand cmd)

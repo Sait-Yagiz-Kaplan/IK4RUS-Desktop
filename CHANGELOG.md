@@ -1,5 +1,16 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.7 (Development Preview — Unreleased)
+- **Quick Wheel (#16) Nested Submenu Visual Editor (`QuickWheelService.cs`, `QuickWheelStudioView.cs`):**
+  - Exposed full nested submenu child wedge editing directly in Settings Studio: create/enter/edit/delete child wedges and nested submenus up to bounded depth (`MaxSubmenuDepth = 3`), with per-level `4 / 6 / 8 / 12` wedge count validation, child label/icon/action editing, profile context switching (cleanly resetting submenu path), live radial visual preview (`isSubmenu` center-back hub), Back button, clickable Breadcrumb trail, and preview center-click navigation.
+  - Added cycle-safe `DeepClone`, `QuickWheelActionSafetyValidator.ValidateProfileTree` / `ValidateWedgeTree` (blocking reference cycles, ancestor-descendant ID cycles, depth overflow, unsupported wedge counts, and unsafe nested actions), `QuickWheelService.TrySaveProfile`, and recursive load/save sanitization while preserving the default Media submenu and all prior behavior.
+  - Verified in `V3.0.29` (editor CRUD, persistence reload, cycle/safety rejection, `SharedPointerCoordinator` mock click/release/right-click-back routing, TR/EN, accessibility, Dark/Light offscreen render; zero OS pointer hooks).
+- **Workspace Memory (#5) Real Startup Prompt & User-Authorized Live Restoration (`WorkspaceMemoryService.cs`, `SingleInstanceGuard.cs`, `Ik4rusServiceHub.cs`, `V3WorkspaceSuiteView.cs`, `SettingsWindow.xaml.cs`, `App.xaml.cs`):**
+  - Implemented real runtime `--workspace-restore-prompt` CLI handling (`WorkspaceMemoryStartupCoordinator`) and single-instance forwarding (`SingleInstanceGuard.WorkspaceRestorePromptMessageName`) that strictly opens the dry-run preview/prompt UI only and never launches apps or moves windows without explicit user consent.
+  - Exposed explicit opt-in startup control in `V3WorkspaceSuiteView` (OFF default; real `Win32WorkspaceStartupAdapter` invoked only on intentional user action in production, with `ValidateStartupExecutablePath` blocking unsafe/shell/script/UNC/traversal targets; zero OS startup mutations during dev/tests).
+  - Exposed user-authorized live restoration entry point in `V3WorkspaceSuiteView` (`Approve & Restore Selected`, `Decline`, `Cancel`) bound to version-safe dry-run previews (`SnapshotVersion` + `SnapshotCapturedUtc`), per-app explicit selection, single-use replay-proof consent tokens, bounded retry & cancellation, existing 1-to-1 window matching without touching unrelated windows, UI-thread safe completion, and localized TR/EN full/partial/error/cancelled status reporting.
+  - Verified in `V3.0.30` through injected fake startup, launcher, and window-layout adapters (`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`; Pure Headless Non-UI `10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`; `0 Warnings, 0 Errors`).
+
 ## V3.0-DEV.6 (Development Preview — Unreleased)
 - **Final Bounded Real-App Integration & Safety Fixes:**
   - **Automation Studio (#14) MediaControl Route Alignment (`CommandSpace3Extensions.cs`):** Added `"media/play-pause"` and `"media/previous"` handling to `CommandSpace3Router` so `AppAutomationActionAdapter`'s validated `MediaControl` steps (`play-pause`, `next`, `previous`) execute cleanly in the live application instead of silently returning unhandled.

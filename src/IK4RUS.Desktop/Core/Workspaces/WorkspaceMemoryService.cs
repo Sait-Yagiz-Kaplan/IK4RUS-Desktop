@@ -69,8 +69,74 @@ public sealed class WorkspaceMemorySnapshot
     public string Id { get; set; } = "wm-" + Guid.NewGuid().ToString("N")[..8];
     public string Name { get; set; } = string.Empty;
     public DateTime CapturedUtc { get; set; } = DateTime.UtcNow;
+    public int SnapshotVersion { get; set; } = 1;
     public string? AssociatedSpaceId { get; set; }
     public List<RememberedWindowEntry> Entries { get; set; } = [];
+}
+
+public enum WorkspaceStartupPromptStatus
+{
+    NoArgument,
+    Disabled,
+    NoSnapshot,
+    PromptReady
+}
+
+public sealed record WorkspaceStartupPromptOutcome(
+    WorkspaceStartupPromptStatus Status,
+    string? SnapshotId,
+    WorkspaceMemoryRestorePreview? Preview,
+    string Message);
+
+/// <summary>
+/// Runtime coordinator for `--workspace-restore-prompt` startup arguments and single-instance
+/// forwarded restore prompts. Strictly preview/prompt ONLY — NEVER automatically launches apps
+/// or moves windows without explicit per-app user approval and a single-use consent token.
+/// </summary>
+public static class WorkspaceMemoryStartupCoordinator
+{
+    public const string StartupPromptArgument = "--workspace-restore-prompt";
+
+    public static bool HasStartupRestorePromptArgument(IEnumerable<string>? args)
+    {
+        if (args is null) return false;
+        foreach (string arg in args)
+        {
+            if (string.Equals(arg?.Trim(), StartupPromptArgument, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    public static WorkspaceStartupPromptOutcome EvaluateStartupPrompt(
+        WorkspaceMemoryService service,
+        IEnumerable<string>? args,
+        IEnumerable<LayoutWindowEntry>? liveWindows = null,
+        Action<WorkspaceMemoryRestorePreview>? openPromptUi = null)
+    {
+        if (!HasStartupRestorePromptArgument(args))
+            return new(WorkspaceStartupPromptStatus.NoArgument, null, null, "NoStartupPromptArgument");
+
+        return EvaluatePromptInvocation(service, liveWindows, openPromptUi);
+    }
+
+    public static WorkspaceStartupPromptOutcome EvaluatePromptInvocation(
+        WorkspaceMemoryService service,
+        IEnumerable<LayoutWindowEntry>? liveWindows = null,
+        Action<WorkspaceMemoryRestorePreview>? openPromptUi = null)
+    {
+        if (service is null || !service.IsEnabled)
+            return new(WorkspaceStartupPromptStatus.Disabled, null, null, "WorkspaceMemoryDisabled");
+
+        var latest = service.GetLatestSnapshot();
+        if (latest is null || latest.Entries.Count == 0)
+            return new(WorkspaceStartupPromptStatus.NoSnapshot, null, null, "NoSnapshotAvailable");
+
+        // Strictly dry-run preview ONLY: zero launches, zero placements, zero consent tokens minted
+        var preview = service.PreviewRestore(latest.Id, liveWindows ?? []);
+        openPromptUi?.Invoke(preview);
+        return new(WorkspaceStartupPromptStatus.PromptReady, latest.Id, preview, "PreviewPromptReady");
+    }
 }
 
 public sealed record TargetSafetyCheckResult(bool IsAllowed, string? RejectionReason);
@@ -90,7 +156,8 @@ public sealed record WorkspaceMemoryRestorePreview(
     int ReusableCount,
     int LaunchableCount,
     int BlockedCount,
-    IReadOnlyList<WorkspaceMemoryRestoreItemPreview> Items);
+    IReadOnlyList<WorkspaceMemoryRestoreItemPreview> Items,
+    int SnapshotVersion = 1);
 
 public sealed record WorkspaceMemoryRestoreResult(
     bool Executed,
@@ -111,6 +178,8 @@ public sealed class WorkspaceRestoreConsentToken
 {
     public string TokenId { get; }
     public string SnapshotId { get; }
+    public int SnapshotVersion { get; }
+    public DateTime SnapshotCapturedUtc { get; }
     public IReadOnlySet<string> ApprovedEntryIds { get; }
     public DateTime IssuedUtc { get; }
     public DateTime ExpiresUtc { get; }
@@ -118,12 +187,16 @@ public sealed class WorkspaceRestoreConsentToken
 
     internal WorkspaceRestoreConsentToken(
         string snapshotId,
+        int snapshotVersion,
+        DateTime snapshotCapturedUtc,
         IEnumerable<string> approvedEntryIds,
         DateTime issuedUtc,
         TimeSpan ttl)
     {
         TokenId = "consent-" + Guid.NewGuid().ToString("N")[..12];
         SnapshotId = snapshotId;
+        SnapshotVersion = snapshotVersion;
+        SnapshotCapturedUtc = snapshotCapturedUtc;
         ApprovedEntryIds = new HashSet<string>(
             approvedEntryIds.Where(id => !string.IsNullOrWhiteSpace(id)),
             StringComparer.OrdinalIgnoreCase);
@@ -233,8 +306,42 @@ public sealed class Win32WorkspaceStartupAdapter : IWorkspaceStartupAdapter
         }
     }
 
+    public static TargetSafetyCheckResult ValidateStartupExecutablePath(string? executablePath)
+    {
+        string trimmed = (executablePath ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return new(false, "EmptyStartupExecutable");
+
+        var baseCheck = WorkspaceMemorySafetyValidator.Validate(new RememberedWindowEntry
+        {
+            Kind = RememberedTargetKind.Application,
+            ExecutablePath = trimmed,
+            ProcessName = Path.GetFileNameWithoutExtension(trimmed),
+            EnabledForRestore = true
+        });
+        if (!baseCheck.IsAllowed)
+            return baseCheck;
+
+        return new(true, null);
+    }
+
     public bool TrySetStartupRestorePrompt(bool enable, out string message)
     {
+        if (enable)
+        {
+            var pathCheck = ValidateStartupExecutablePath(_executablePath);
+            if (!pathCheck.IsAllowed)
+            {
+                message = $"UnsafeStartupExecutable({pathCheck.RejectionReason})";
+                return false;
+            }
+            if (!File.Exists(_executablePath))
+            {
+                message = "Executable path not found";
+                return false;
+            }
+        }
+
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, writable: true);
@@ -246,12 +353,7 @@ public sealed class Win32WorkspaceStartupAdapter : IWorkspaceStartupAdapter
 
             if (enable)
             {
-                if (string.IsNullOrWhiteSpace(_executablePath) || !File.Exists(_executablePath))
-                {
-                    message = "Executable path not found";
-                    return false;
-                }
-                key.SetValue(ValueName, $"\"{_executablePath}\" --workspace-restore-prompt", RegistryValueKind.String);
+                key.SetValue(ValueName, $"\"{_executablePath}\" {WorkspaceMemoryStartupCoordinator.StartupPromptArgument}", RegistryValueKind.String);
                 message = "Opt-in startup restore prompt registered";
             }
             else
@@ -398,8 +500,6 @@ public static class WorkspaceMemorySafetyValidator
     {
         if (entry is null)
             return new(false, "NullEntry");
-        if (!entry.EnabledForRestore)
-            return new(false, "DisabledByUser");
 
         string raw = (entry.ExecutablePath ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(raw))
@@ -425,30 +525,31 @@ public static class WorkspaceMemorySafetyValidator
             return new(false, "ExplicitlyBlockedByUser");
         }
 
-        if (entry.Kind == RememberedTargetKind.Folder)
+        if (entry.Kind != RememberedTargetKind.Folder)
         {
-            return new(true, null);
+            string ext = Path.GetExtension(raw);
+            if (BlockedExtensions.Contains(ext))
+                return new(false, $"BlockedScriptExtension({ext})");
+
+            if (!ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
+                return new(false, "OnlyLocalExeAllowed");
+
+            if (BlockedExecutableNames.Contains(fileName))
+                return new(false, $"BlockedShellExecutable({fileName})");
+
+            if (explicitAllowlist is { Count: > 0 })
+            {
+                bool listed = explicitAllowlist.Any(a =>
+                    a.Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals(raw, StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals(entry.ProcessName, StringComparison.OrdinalIgnoreCase));
+                if (!listed)
+                    return new(false, "NotInUserAllowlist");
+            }
         }
 
-        string ext = Path.GetExtension(raw);
-        if (BlockedExtensions.Contains(ext))
-            return new(false, $"BlockedScriptExtension({ext})");
-
-        if (!ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
-            return new(false, "OnlyLocalExeAllowed");
-
-        if (BlockedExecutableNames.Contains(fileName))
-            return new(false, $"BlockedShellExecutable({fileName})");
-
-        if (explicitAllowlist is { Count: > 0 })
-        {
-            bool listed = explicitAllowlist.Any(a =>
-                a.Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
-                a.Equals(raw, StringComparison.OrdinalIgnoreCase) ||
-                a.Equals(entry.ProcessName, StringComparison.OrdinalIgnoreCase));
-            if (!listed)
-                return new(false, "NotInUserAllowlist");
-        }
+        if (!entry.EnabledForRestore)
+            return new(false, "DisabledByUser");
 
         return new(true, null);
     }
@@ -598,6 +699,8 @@ public sealed class WorkspaceMemoryService : IIk4rusService
             if (entry is not null)
             {
                 entry.EnabledForRestore = enabled;
+                snap!.SnapshotVersion++;
+                _pendingConsents.Clear();
                 SaveLocked();
                 updated = true;
             }
@@ -705,7 +808,8 @@ public sealed class WorkspaceMemoryService : IIk4rusService
         string snapshotId,
         IEnumerable<string>? approvedEntryIds = null,
         TimeSpan? ttl = null,
-        DateTime? utcNow = null)
+        DateTime? utcNow = null,
+        int? expectedSnapshotVersion = null)
     {
         if (!_isEnabled || string.IsNullOrWhiteSpace(snapshotId)) return null;
         DateTime now = utcNow ?? DateTime.UtcNow;
@@ -718,6 +822,9 @@ public sealed class WorkspaceMemoryService : IIk4rusService
             var snap = _snapshots.FirstOrDefault(s => s.Id.Equals(snapshotId, StringComparison.OrdinalIgnoreCase));
             if (snap is null) return null;
 
+            if (expectedSnapshotVersion.HasValue && snap.SnapshotVersion != expectedSnapshotVersion.Value)
+                return null;
+
             // Prune stale tokens
             foreach (var staleKey in _pendingConsents.Where(kv => kv.Value.IsConsumed || kv.Value.IsExpired(now)).Select(kv => kv.Key).ToList())
                 _pendingConsents.Remove(staleKey);
@@ -726,7 +833,7 @@ public sealed class WorkspaceMemoryService : IIk4rusService
                 ? approvedEntryIds.ToList()
                 : snap.Entries.Where(e => e.EnabledForRestore).Select(e => e.Id).ToList();
 
-            var token = new WorkspaceRestoreConsentToken(snap.Id, ids, now, effectiveTtl);
+            var token = new WorkspaceRestoreConsentToken(snap.Id, snap.SnapshotVersion, snap.CapturedUtc, ids, now, effectiveTtl);
             _pendingConsents[token.TokenId] = token;
             return token;
         }
@@ -800,7 +907,7 @@ public sealed class WorkspaceMemoryService : IIk4rusService
         }
 
         return new WorkspaceMemoryRestorePreview(
-            snap.Id, snap.Name, _isEnabled, reqConfirm, reusable, launchable, blocked, items);
+            snap.Id, snap.Name, _isEnabled, reqConfirm, reusable, launchable, blocked, items, snap.SnapshotVersion);
     }
 
     /// <summary>
@@ -963,6 +1070,15 @@ public sealed class WorkspaceMemoryService : IIk4rusService
                         "ConsentSnapshotMismatch", ["Consent token does not match requested snapshot"], []);
                 }
 
+                if (stored.SnapshotVersion != snap.SnapshotVersion || stored.SnapshotCapturedUtc != snap.CapturedUtc)
+                {
+                    stored.IsConsumed = true;
+                    _pendingConsents.Remove(stored.TokenId);
+                    return new WorkspaceRestoreSessionResult(
+                        false, true, snapshotId, 0, 0, 0, 0, 0, 0, 0, 0,
+                        "SnapshotVersionMismatch", ["Snapshot changed after preview; re-preview and confirm again"], []);
+                }
+
                 // Consume token atomically BEFORE any side effects so replay is impossible
                 stored.IsConsumed = true;
                 _pendingConsents.Remove(stored.TokenId);
@@ -970,10 +1086,25 @@ public sealed class WorkspaceMemoryService : IIk4rusService
             }
             else if (consentToken is not null && !consentToken.IsConsumed)
             {
+                if (consentToken.SnapshotVersion != snap.SnapshotVersion || consentToken.SnapshotCapturedUtc != snap.CapturedUtc)
+                {
+                    consentToken.IsConsumed = true;
+                    _pendingConsents.Remove(consentToken.TokenId);
+                    return new WorkspaceRestoreSessionResult(
+                        false, true, snapshotId, 0, 0, 0, 0, 0, 0, 0, 0,
+                        "SnapshotVersionMismatch", ["Snapshot changed after preview; re-preview and confirm again"], []);
+                }
                 consentToken.IsConsumed = true;
                 _pendingConsents.Remove(consentToken.TokenId);
                 approvedIds = new HashSet<string>(consentToken.ApprovedEntryIds, StringComparer.OrdinalIgnoreCase);
             }
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            return new WorkspaceRestoreSessionResult(
+                false, true, snap.Id, 0, 0, 0, 0, 0, 0, 0, 0,
+                "Cancelled", ["Restore cancelled before launch"], []);
         }
 
         var opts = options ?? new WorkspaceRestoreSessionOptions();
@@ -996,10 +1127,26 @@ public sealed class WorkspaceMemoryService : IIk4rusService
         var pendingLaunched = new List<RememberedWindowEntry>();
 
         int reusedCount = 0, launchedCount = 0, blockedCount = 0, declinedCount = 0, failedCount = 0;
+        bool wasCancelled = false;
 
         foreach (var entry in snap.Entries)
         {
-            ct.ThrowIfCancellationRequested();
+            if (ct.IsCancellationRequested)
+            {
+                wasCancelled = true;
+                warnings.Add("Restore cancelled by user");
+                break;
+            }
+
+            var safety = WorkspaceMemorySafetyValidator.Validate(entry, allow, block);
+            if (!safety.IsAllowed && !string.Equals(safety.RejectionReason, "DisabledByUser", StringComparison.Ordinal))
+            {
+                blockedCount++;
+                string reason = safety.RejectionReason ?? "Blocked";
+                warnings.Add($"Blocked {entry.DisplayName}: {reason}");
+                reports.Add(new(entry.Id, entry.DisplayName, WorkspaceRestoreEntryOutcomeKind.BlockedBySafety, reason, 0, 0));
+                continue;
+            }
 
             if (approvedIds is not null && !approvedIds.Contains(entry.Id))
             {
@@ -1008,7 +1155,6 @@ public sealed class WorkspaceMemoryService : IIk4rusService
                 continue;
             }
 
-            var safety = WorkspaceMemorySafetyValidator.Validate(entry, allow, block);
             if (!safety.IsAllowed)
             {
                 blockedCount++;
@@ -1061,16 +1207,33 @@ public sealed class WorkspaceMemoryService : IIk4rusService
         var matchedLaunched = new List<(RememberedWindowEntry Entry, LayoutWindowEntry Live, int Attempt)>();
         int totalRetryAttempts = 0;
 
-        if (pendingLaunched.Count > 0 && layoutBackend is not null && monitors.Count > 0)
+        if (!wasCancelled && pendingLaunched.Count > 0 && layoutBackend is not null && monitors.Count > 0)
         {
             var remaining = new List<RememberedWindowEntry>(pendingLaunched);
             for (int attempt = 1; attempt <= Math.Max(1, maxRetries); attempt++)
             {
-                ct.ThrowIfCancellationRequested();
+                if (ct.IsCancellationRequested)
+                {
+                    wasCancelled = true;
+                    warnings.Add("Restore cancelled by user during window retry");
+                    break;
+                }
+
                 totalRetryAttempts = attempt;
 
                 if (attempt > 1)
-                    await delayFn(retryDelayMs, ct).ConfigureAwait(false);
+                {
+                    try
+                    {
+                        await delayFn(retryDelayMs, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        wasCancelled = true;
+                        warnings.Add("Restore cancelled by user during window retry");
+                        break;
+                    }
+                }
 
                 var currentLive = layoutBackend.CaptureLiveWindows(monitors);
                 // Prefer genuinely new windows that did not exist before launch so unrelated pre-existing windows are never touched
@@ -1096,15 +1259,17 @@ public sealed class WorkspaceMemoryService : IIk4rusService
 
             foreach (var unmatched in remaining)
             {
-                warnings.Add($"Window did not appear within {totalRetryAttempts} retries: {unmatched.DisplayName}");
-                reports.Add(new(unmatched.Id, unmatched.DisplayName, WorkspaceRestoreEntryOutcomeKind.LaunchedWindowNotFound, "WindowNotFoundAfterRetries", 0, totalRetryAttempts));
+                string reason = wasCancelled ? "CancelledBeforeWindowMatched" : "WindowNotFoundAfterRetries";
+                if (!wasCancelled)
+                    warnings.Add($"Window did not appear within {totalRetryAttempts} retries: {unmatched.DisplayName}");
+                reports.Add(new(unmatched.Id, unmatched.DisplayName, WorkspaceRestoreEntryOutcomeKind.LaunchedWindowNotFound, reason, 0, totalRetryAttempts));
             }
         }
         else if (pendingLaunched.Count > 0)
         {
             foreach (var unmatched in pendingLaunched)
             {
-                reports.Add(new(unmatched.Id, unmatched.DisplayName, WorkspaceRestoreEntryOutcomeKind.LaunchedWindowNotFound, "NoLayoutBackend", 0, 0));
+                reports.Add(new(unmatched.Id, unmatched.DisplayName, WorkspaceRestoreEntryOutcomeKind.LaunchedWindowNotFound, wasCancelled ? "CancelledBeforeWindowMatched" : "NoLayoutBackend", 0, 0));
             }
         }
 
@@ -1113,6 +1278,12 @@ public sealed class WorkspaceMemoryService : IIk4rusService
 
         void ApplySingleEntryPlacement(RememberedWindowEntry entry, LayoutWindowEntry live, bool wasLaunched, int attempts)
         {
+            if (ct.IsCancellationRequested)
+            {
+                wasCancelled = true;
+                return;
+            }
+
             if (!opts.RestoreWindowLayout || layoutBackend is null || monitors.Count == 0)
             {
                 reports.Add(new(
@@ -1176,16 +1347,19 @@ public sealed class WorkspaceMemoryService : IIk4rusService
             }
         }
 
-        foreach (var (entry, live) in matchedReused)
-            ApplySingleEntryPlacement(entry, live, wasLaunched: false, attempts: 0);
+        if (!wasCancelled)
+        {
+            foreach (var (entry, live) in matchedReused)
+                ApplySingleEntryPlacement(entry, live, wasLaunched: false, attempts: 0);
 
-        foreach (var (entry, live, attempt) in matchedLaunched)
-            ApplySingleEntryPlacement(entry, live, wasLaunched: true, attempts: attempt);
+            foreach (var (entry, live, attempt) in matchedLaunched)
+                ApplySingleEntryPlacement(entry, live, wasLaunched: true, attempts: attempt);
+        }
 
         int unmatchedAfterRetries = reports.Count(r => r.Outcome == WorkspaceRestoreEntryOutcomeKind.LaunchedWindowNotFound);
 
         return new WorkspaceRestoreSessionResult(
-            Executed: true,
+            Executed: !wasCancelled || reusedCount > 0 || launchedCount > 0 || placedCount > 0,
             Enabled: true,
             SnapshotId: snap.Id,
             ReusedCount: reusedCount,
@@ -1196,7 +1370,7 @@ public sealed class WorkspaceMemoryService : IIk4rusService
             DeclinedCount: declinedCount,
             FailedCount: failedCount,
             TotalRetryAttempts: totalRetryAttempts,
-            Reason: "Completed",
+            Reason: wasCancelled ? "Cancelled" : "Completed",
             Warnings: warnings,
             EntryReports: reports);
     }

@@ -27,9 +27,9 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Verify disabling `EnableDesktopSpaces` leaves all existing V2 Desktop Canvas/Theme/Workspace behavior untouched.
 
 ### 3. Workspace Memory (Feature #5)
-- [ ] *Honest partial note:* In `V3.0-DEV.6`, `V3WorkspaceSuiteView` exposes dry-run preview, per-app consent checkboxes, and snapshot management; live `--workspace-restore-prompt` CLI startup handling and live one-click app-launch execution via `Win32SafeWorkspaceLauncher` / `Win32WorkspaceStartupAdapter` are intentionally not wired to real OS startup/process launch yet in dev preview.
-- [ ] Opt-in startup registration test on a real user session (`Win32WorkspaceStartupAdapter`: verify reversible HKCU Run `--workspace-restore-prompt` entry creation & removal; **NEVER executed during dev**).
-- [ ] Explicit post-reboot preview with per-app checkboxes + one-time consent confirmation -> verify real allowlisted app relaunch (`Win32SafeWorkspaceLauncher`), retry matching, and multi-monitor window layout placement without touching unrelated open windows.
+- [ ] Opt-in startup registration test on a real interactive user session (`V3WorkspaceSuiteView` startup toggle -> `Win32WorkspaceStartupAdapter`: verify reversible HKCU Run `--workspace-restore-prompt` entry creation & removal; **NEVER executed during dev/tests**).
+- [ ] Launch `IK4RUS.Desktop.exe --workspace-restore-prompt` in a live session (both cold primary start and secondary launch forwarding to an already-running primary instance) -> confirm Settings opens to the startup restore preview banner ONLY with zero automatic app launches or window moves.
+- [ ] Explicit post-reboot preview with per-app checkboxes + `Approve & Restore Selected` (and test `Decline` / `Cancel`) -> verify real allowlisted app relaunch (`Win32SafeWorkspaceLauncher`), retry matching, and multi-monitor window layout placement without touching unrelated open windows.
 
 ## V3.0-DEV.2 Live Verification Items (Shared Pointer Coordinator Suite)
 
@@ -42,7 +42,7 @@ This document records all checks that **cannot** be honestly executed in an unat
 ### 5. Quick Wheel (#16) & Mouse Gestures (#8) Live Session
 - [ ] Hold configured trigger (e.g. Middle button hold or Alt+Right-click) -> verify Quick Wheel appears centered at real cursor across primary, negative-origin portrait, and mixed-DPI monitors with smooth interruptible scale/fade animation and frosted surface.
 - [ ] Move into wedge -> release to execute real IK4RUS action, media control, HTTPS URL, allowlisted folder/app, and validated `SafeHotkey` (`SendInput` on a target editor window); return to center -> release to cancel cleanly.
-- [ ] Enter nested Media submenu -> right-click back (confirm zero stray Windows context menu pops) and invoke nested wedge cleanly.
+- [ ] Enter nested Media submenu -> right-click back (confirm zero stray Windows context menu pops) and invoke nested wedge cleanly; verify nested child wedges edited in Settings Quick Wheel Studio (including depth-2/3 submenus, 4/6/8/12 wedge counts, and custom icons) appear and route cleanly in the live overlay.
 - [ ] Switch foreground to VS Code / custom app profile -> verify automatic app-specific profile selection.
 - [ ] Draw live Mouse Gestures (`U`, `D`, `L`, `R`, `U-R` -> Quick Wheel) and test Settings capture pad; confirm no stray context menu appears after a recognized `RightButtonHold` gesture.
 

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -50,10 +51,19 @@ public sealed class QuickWheelStudioView : UserControl
     private readonly CheckBox _chkEnableBlur = new();
     private readonly TextBox _accentHexBox = new();
     private readonly TextBlock _selectedWedgeHeader = new();
+    private readonly Border _submenuNavBar = new();
+    private readonly Button _btnSubmenuBack = new();
+    private readonly WrapPanel _breadcrumbPanel = new();
+    private readonly TextBlock _submenuDepthBadge = new();
     private readonly TextBox _wedgeLabelBox = new();
+    private readonly ComboBox _wedgeIconCombo = new();
     private readonly ComboBox _wedgeActionKindCombo = new();
     private readonly TextBox _wedgeTargetBox = new();
     private readonly Button _btnSaveWedge = new();
+    private readonly Button _btnEnterSubmenu = new();
+    private readonly Button _btnCreateSubmenu = new();
+    private readonly Button _btnAddChildWedge = new();
+    private readonly Button _btnClearWedge = new();
     private readonly TextBlock _statusText = new();
 
     // Mouse Gestures section
@@ -90,6 +100,7 @@ public sealed class QuickWheelStudioView : UserControl
     private readonly TextBlock _spotlightStatusText = new();
 
     private QuickWheelProfile? _activeProfile;
+    private readonly List<int> _submenuPathIndices = [];
     private int _selectedWedgeIndex;
     private bool _loading;
 
@@ -98,6 +109,11 @@ public sealed class QuickWheelStudioView : UserControl
 
     public QuickWheelCanvasControl PreviewCanvas => _previewCanvas;
     public int SelectedWedgeIndex => _selectedWedgeIndex;
+    public int CurrentSubmenuDepth => _submenuPathIndices.Count;
+    public int CurrentLevelWedgeCount => GetCurrentLevelWedgeCount();
+    public string CurrentBreadcrumbText { get; private set; } = string.Empty;
+    public string StatusText => _statusText.Text;
+    public QuickWheelProfile? ActiveProfileSnapshot => _activeProfile?.DeepClone();
 
     public QuickWheelStudioView(
         QuickWheelService wheelService,
@@ -121,25 +137,326 @@ public sealed class QuickWheelStudioView : UserControl
 
     public void SelectWedgeForEdit(int index)
     {
-        if (_activeProfile is null || index < 0 || index >= _activeProfile.WedgeCount) return;
+        var wedges = GetCurrentLevelWedges();
+        int count = GetCurrentLevelWedgeCount();
+        if (_activeProfile is null || wedges is null || index < 0 || index >= count) return;
         _selectedWedgeIndex = index;
         PopulateSelectedWedgeEditor();
         RefreshPreview();
     }
 
-    public bool ApplyWedgeEdits(string label, QuickWheelActionKind kind, string target)
+    public IReadOnlyList<QuickWheelWedge> GetCurrentLevelWedgesSnapshot()
     {
-        if (_activeProfile is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= _activeProfile.Wedges.Count)
+        var wedges = GetCurrentLevelWedges();
+        if (wedges is null) return [];
+        int count = GetCurrentLevelWedgeCount();
+        return wedges.Take(count).Select(w => w.DeepClone()).ToList();
+    }
+
+    public QuickWheelWedge? GetSelectedWedgeSnapshot()
+    {
+        var wedges = GetCurrentLevelWedges();
+        if (wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
+            return null;
+        return wedges[_selectedWedgeIndex].DeepClone();
+    }
+
+    public bool EnterSubmenuAtWedge(int index)
+    {
+        SelectWedgeForEdit(index);
+        return EnterSelectedSubmenu();
+    }
+
+    public bool EnterSelectedSubmenu()
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        var wedges = GetCurrentLevelWedges();
+        if (_activeProfile is null || wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
             return false;
 
-        var candidate = _activeProfile.Wedges[_selectedWedgeIndex].DeepClone();
+        if (_submenuPathIndices.Count >= QuickWheelService.MaxSubmenuDepth)
+        {
+            _statusText.Text = tr
+                ? $"Maksimum alt menü derinliğine ({QuickWheelService.MaxSubmenuDepth}) ulaşıldı"
+                : $"Maximum submenu depth ({QuickWheelService.MaxSubmenuDepth}) reached";
+            return false;
+        }
+
+        var selected = wedges[_selectedWedgeIndex];
+        if (selected.ActionKind != QuickWheelActionKind.Submenu)
+        {
+            _statusText.Text = tr
+                ? "Seçili dilim bir alt menü değil"
+                : "Selected wedge is not a submenu";
+            return false;
+        }
+
+        if (selected.SubmenuWedges.Count == 0)
+        {
+            QuickWheelService.EnsureSubmenuWedgeCount(selected, 4);
+            if (_wheelService.TrySaveProfile(_activeProfile, out var saved, out string? err) && saved is not null)
+            {
+                _activeProfile = saved;
+            }
+            else
+            {
+                _statusText.Text = tr ? $"Kaydetme hatası: {err}" : $"Save failed: {err}";
+                return false;
+            }
+        }
+
+        _submenuPathIndices.Add(_selectedWedgeIndex);
+        _selectedWedgeIndex = 0;
+        SyncLevelControlsAndPreview();
+        _statusText.Text = tr
+            ? $"Alt menü açıldı · Derinlik {_submenuPathIndices.Count}/{QuickWheelService.MaxSubmenuDepth}"
+            : $"Entered submenu · Depth {_submenuPathIndices.Count}/{QuickWheelService.MaxSubmenuDepth}";
+        return true;
+    }
+
+    public bool NavigateSubmenuBack()
+    {
+        if (_submenuPathIndices.Count == 0) return false;
+        int parentIdx = _submenuPathIndices[^1];
+        _submenuPathIndices.RemoveAt(_submenuPathIndices.Count - 1);
+        int count = GetCurrentLevelWedgeCount();
+        _selectedWedgeIndex = count > 0 ? Math.Clamp(parentIdx, 0, count - 1) : 0;
+        SyncLevelControlsAndPreview();
         bool tr = LocalizationService.Instance.IsTurkish;
+        _statusText.Text = _submenuPathIndices.Count == 0
+            ? (tr ? "Ana çark düzeyine dönüldü" : "Returned to root wheel")
+            : (tr ? $"Üst alt menüye dönüldü · Derinlik {_submenuPathIndices.Count}" : $"Returned to parent submenu · Depth {_submenuPathIndices.Count}");
+        return true;
+    }
+
+    public void NavigateToSubmenuDepth(int targetDepth)
+    {
+        int clamped = Math.Clamp(targetDepth, 0, _submenuPathIndices.Count);
+        if (clamped == _submenuPathIndices.Count) return;
+        int nextSelected = _submenuPathIndices[clamped];
+        _submenuPathIndices.RemoveRange(clamped, _submenuPathIndices.Count - clamped);
+        int count = GetCurrentLevelWedgeCount();
+        _selectedWedgeIndex = count > 0 ? Math.Clamp(nextSelected, 0, count - 1) : 0;
+        SyncLevelControlsAndPreview();
+    }
+
+    public bool CreateNestedSubmenuOnSelectedWedge(
+        string label,
+        string? iconKey = null,
+        int childWedgeCount = 4,
+        bool enterImmediately = true)
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        if (_activeProfile is null) return false;
+
+        if (_submenuPathIndices.Count >= QuickWheelService.MaxSubmenuDepth)
+        {
+            _statusText.Text = tr
+                ? $"Maksimum alt menü derinliğine ({QuickWheelService.MaxSubmenuDepth}) ulaşıldı"
+                : $"Maximum submenu depth ({QuickWheelService.MaxSubmenuDepth}) reached";
+            return false;
+        }
+
+        if (!QuickWheelGeometry.SupportedWedgeCounts.Contains(childWedgeCount))
+        {
+            _statusText.Text = tr
+                ? $"Geçersiz alt menü dilim sayısı ({childWedgeCount}); 4, 6, 8 veya 12 olmalı"
+                : $"Invalid submenu wedge count ({childWedgeCount}); must be 4, 6, 8, or 12";
+            return false;
+        }
+
+        var wedges = GetCurrentLevelWedges();
+        if (wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
+            return false;
+
+        var draftProfile = _activeProfile.DeepClone();
+        var draftWedges = ResolveWedgesForPath(draftProfile, _submenuPathIndices);
+        if (draftWedges is null || _selectedWedgeIndex >= draftWedges.Count) return false;
+
+        var candidate = draftWedges[_selectedWedgeIndex];
+        string cleanLabel = string.IsNullOrWhiteSpace(label)
+            ? (tr ? "Alt Menü ▸" : "Submenu ▸")
+            : label.Trim();
+        if (tr) candidate.LabelTr = cleanLabel;
+        else candidate.LabelEn = cleanLabel;
+        if (string.IsNullOrWhiteSpace(candidate.LabelEn)) candidate.LabelEn = candidate.LabelTr;
+        if (string.IsNullOrWhiteSpace(candidate.LabelTr)) candidate.LabelTr = candidate.LabelEn;
+        if (!string.IsNullOrWhiteSpace(iconKey)) candidate.IconKey = iconKey.Trim();
+        candidate.ActionKind = QuickWheelActionKind.Submenu;
+        candidate.ActionTarget = string.Empty;
+        QuickWheelService.EnsureSubmenuWedgeCount(candidate, childWedgeCount);
+
+        if (!_wheelService.TrySaveProfile(draftProfile, out var saved, out string? err) || saved is null)
+        {
+            _statusText.Text = tr ? $"Alt menü reddedildi: {err}" : $"Submenu rejected: {err}";
+            return false;
+        }
+
+        _activeProfile = saved;
+        ConfigUpdated?.Invoke();
+
+        if (enterImmediately)
+        {
+            return EnterSelectedSubmenu();
+        }
+
+        SyncLevelControlsAndPreview();
+        _statusText.Text = tr ? "Alt menü oluşturuldu" : "Nested submenu created";
+        NotificationRequested?.Invoke(_statusText.Text);
+        return true;
+    }
+
+    public bool SetCurrentLevelWedgeCount(int wedgeCount)
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        if (_activeProfile is null) return false;
+
+        if (!QuickWheelGeometry.SupportedWedgeCounts.Contains(wedgeCount))
+        {
+            _statusText.Text = tr
+                ? $"Desteklenmeyen dilim sayısı ({wedgeCount}); yalnızca 4, 6, 8 veya 12"
+                : $"Unsupported wedge count ({wedgeCount}); must be 4, 6, 8, or 12";
+            return false;
+        }
+
+        var draft = _activeProfile.DeepClone();
+        if (_submenuPathIndices.Count == 0)
+        {
+            draft.WedgeCount = wedgeCount;
+            while (draft.Wedges.Count < wedgeCount)
+                draft.Wedges.Add(QuickWheelService.CreateEmptyWedge(draft.Wedges.Count + 1));
+            if (draft.Wedges.Count > wedgeCount)
+                draft.Wedges.RemoveRange(wedgeCount, draft.Wedges.Count - wedgeCount);
+        }
+        else
+        {
+            var parent = ResolveParentWedgeForPath(draft, _submenuPathIndices);
+            if (parent is null) return false;
+            QuickWheelService.EnsureSubmenuWedgeCount(parent, wedgeCount);
+        }
+
+        if (!_wheelService.TrySaveProfile(draft, out var saved, out string? err) || saved is null)
+        {
+            _statusText.Text = tr ? $"Dilim sayısı güncellenemedi: {err}" : $"Failed to update wedge count: {err}";
+            return false;
+        }
+
+        _activeProfile = saved;
+        int newCount = GetCurrentLevelWedgeCount();
+        _selectedWedgeIndex = Math.Clamp(_selectedWedgeIndex, 0, Math.Max(0, newCount - 1));
+        SyncLevelControlsAndPreview();
+        _statusText.Text = tr
+            ? $"Düzey dilim sayısı güncellendi: {wedgeCount}"
+            : $"Level wedge count updated: {wedgeCount}";
+        ConfigUpdated?.Invoke();
+        return true;
+    }
+
+    public int SelectOrExpandEmptyChildSlot()
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        var wedges = GetCurrentLevelWedges();
+        if (_activeProfile is null || wedges is null) return -1;
+
+        int currentCount = GetCurrentLevelWedgeCount();
+        int emptyIdx = -1;
+        for (int i = 0; i < Math.Min(currentCount, wedges.Count); i++)
+        {
+            if (wedges[i].ActionKind == QuickWheelActionKind.None)
+            {
+                emptyIdx = i;
+                break;
+            }
+        }
+
+        if (emptyIdx < 0)
+        {
+            int nextCount = currentCount switch
+            {
+                4 => 6,
+                6 => 8,
+                8 => 12,
+                _ => -1
+            };
+            if (nextCount < 0)
+            {
+                _statusText.Text = tr
+                    ? "Bu düzey maksimum 12 dilime ulaştı"
+                    : "This level has reached the maximum of 12 wedges";
+                return -1;
+            }
+            if (!SetCurrentLevelWedgeCount(nextCount))
+                return -1;
+            emptyIdx = currentCount;
+        }
+
+        SelectWedgeForEdit(emptyIdx);
+        _statusText.Text = tr
+            ? $"Dilim #{emptyIdx + 1} düzenlemeye hazır"
+            : $"Slot #{emptyIdx + 1} ready to configure";
+        return emptyIdx;
+    }
+
+    public bool ClearSelectedWedge()
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        if (_activeProfile is null) return false;
+
+        var draft = _activeProfile.DeepClone();
+        var wedges = ResolveWedgesForPath(draft, _submenuPathIndices);
+        if (wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
+            return false;
+
+        wedges[_selectedWedgeIndex] = QuickWheelService.CreateEmptyWedge(_selectedWedgeIndex + 1);
+        if (!_wheelService.TrySaveProfile(draft, out var saved, out string? err) || saved is null)
+        {
+            _statusText.Text = tr ? $"Silme başarısız: {err}" : $"Delete failed: {err}";
+            return false;
+        }
+
+        _activeProfile = saved;
+        SyncLevelControlsAndPreview();
+        _statusText.Text = _submenuPathIndices.Count > 0
+            ? (tr ? "Alt menü dilimi silindi" : "Child wedge deleted")
+            : (tr ? "Dilim temizlendi" : "Wedge cleared");
+        ConfigUpdated?.Invoke();
+        NotificationRequested?.Invoke(_statusText.Text);
+        return true;
+    }
+
+    public bool ApplyWedgeEdits(string label, QuickWheelActionKind kind, string target, string? iconKey = null)
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        if (_activeProfile is null) return false;
+
+        var draftProfile = _activeProfile.DeepClone();
+        var wedges = ResolveWedgesForPath(draftProfile, _submenuPathIndices);
+        if (wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
+            return false;
+
+        if (kind == QuickWheelActionKind.Submenu && _submenuPathIndices.Count >= QuickWheelService.MaxSubmenuDepth)
+        {
+            _statusText.Text = tr
+                ? $"Güvenlik reddi: Maksimum alt menü derinliği ({QuickWheelService.MaxSubmenuDepth})"
+                : $"Safety rejected: Maximum submenu depth ({QuickWheelService.MaxSubmenuDepth})";
+            return false;
+        }
+
+        var candidate = wedges[_selectedWedgeIndex].DeepClone();
         if (tr) candidate.LabelTr = label.Trim();
         else candidate.LabelEn = label.Trim();
         if (string.IsNullOrWhiteSpace(candidate.LabelEn)) candidate.LabelEn = candidate.LabelTr;
         if (string.IsNullOrWhiteSpace(candidate.LabelTr)) candidate.LabelTr = candidate.LabelEn;
+
+        if (!string.IsNullOrWhiteSpace(iconKey))
+            candidate.IconKey = iconKey.Trim();
+
         candidate.ActionKind = kind;
-        candidate.ActionTarget = target.Trim();
+        candidate.ActionTarget = kind == QuickWheelActionKind.Submenu ? string.Empty : target.Trim();
+        if (kind == QuickWheelActionKind.Submenu && candidate.SubmenuWedges.Count == 0)
+            QuickWheelService.EnsureSubmenuWedgeCount(candidate, 4);
+        else if (kind != QuickWheelActionKind.Submenu)
+            candidate.SubmenuWedges.Clear();
 
         var safety = QuickWheelActionSafetyValidator.Validate(candidate);
         if (!safety.IsAllowed)
@@ -150,13 +467,143 @@ public sealed class QuickWheelStudioView : UserControl
             return false;
         }
 
-        _activeProfile.Wedges[_selectedWedgeIndex] = candidate;
-        _activeProfile = _wheelService.SaveProfile(_activeProfile);
-        RefreshPreview();
-        _statusText.Text = tr ? "Dilim güncellendi" : "Wedge updated";
+        wedges[_selectedWedgeIndex] = candidate;
+        if (!_wheelService.TrySaveProfile(draftProfile, out var saved, out string? err) || saved is null)
+        {
+            _statusText.Text = tr
+                ? $"Güvenlik reddi: {err}"
+                : $"Safety rejected: {err}";
+            return false;
+        }
+
+        _activeProfile = saved;
+        SyncLevelControlsAndPreview();
+        _statusText.Text = _submenuPathIndices.Count > 0
+            ? (tr ? "Alt menü dilimi güncellendi" : "Child wedge updated")
+            : (tr ? "Dilim güncellendi" : "Wedge updated");
         ConfigUpdated?.Invoke();
         NotificationRequested?.Invoke(_statusText.Text);
         return true;
+    }
+
+    private List<QuickWheelWedge>? GetCurrentLevelWedges() =>
+        _activeProfile is null ? null : ResolveWedgesForPath(_activeProfile, _submenuPathIndices);
+
+    private QuickWheelWedge? GetCurrentParentWedge() =>
+        _activeProfile is null ? null : ResolveParentWedgeForPath(_activeProfile, _submenuPathIndices);
+
+    private int GetCurrentLevelWedgeCount()
+    {
+        if (_activeProfile is null) return 8;
+        if (_submenuPathIndices.Count == 0) return QuickWheelGeometry.NormalizeWedgeCount(_activeProfile.WedgeCount);
+        var wedges = GetCurrentLevelWedges();
+        return wedges is { Count: > 0 } ? QuickWheelGeometry.NormalizeWedgeCount(wedges.Count) : 4;
+    }
+
+    private static QuickWheelWedge? ResolveParentWedgeForPath(QuickWheelProfile profile, IReadOnlyList<int> path)
+    {
+        if (path.Count == 0) return null;
+        var wedges = profile.Wedges;
+        QuickWheelWedge? current = null;
+        for (int i = 0; i < path.Count; i++)
+        {
+            int idx = path[i];
+            if (idx < 0 || idx >= wedges.Count) return null;
+            current = wedges[idx];
+            if (i < path.Count - 1)
+                wedges = current.SubmenuWedges;
+        }
+        return current;
+    }
+
+    private static List<QuickWheelWedge>? ResolveWedgesForPath(QuickWheelProfile profile, IReadOnlyList<int> path)
+    {
+        if (path.Count == 0) return profile.Wedges;
+        var parent = ResolveParentWedgeForPath(profile, path);
+        return parent?.SubmenuWedges;
+    }
+
+    private void SyncLevelControlsAndPreview()
+    {
+        bool prevLoading = _loading;
+        _loading = true;
+        try
+        {
+            _wedgeCountCombo.SelectedItem = GetCurrentLevelWedgeCount();
+            RebuildBreadcrumbBar();
+            PopulateSelectedWedgeEditor();
+            RefreshPreview();
+        }
+        finally
+        {
+            _loading = prevLoading;
+        }
+    }
+
+    private void RebuildBreadcrumbBar()
+    {
+        _breadcrumbPanel.Children.Clear();
+        bool tr = LocalizationService.Instance.IsTurkish;
+        int depth = _submenuPathIndices.Count;
+
+        _btnSubmenuBack.IsEnabled = depth > 0;
+        _submenuDepthBadge.Text = depth > 0
+            ? (tr ? $"Alt Menü {depth}/{QuickWheelService.MaxSubmenuDepth}" : $"Submenu {depth}/{QuickWheelService.MaxSubmenuDepth}")
+            : (tr ? "Ana Çark (0/3)" : "Root Wheel (0/3)");
+
+        var segments = new List<string>();
+        string rootName = _activeProfile?.Name ?? (tr ? "Ana Çark" : "Root");
+        segments.Add(rootName);
+
+        var rootBtn = CreateBreadcrumbButton(rootName, targetDepth: 0, isCurrent: depth == 0);
+        _breadcrumbPanel.Children.Add(rootBtn);
+
+        if (_activeProfile is not null && depth > 0)
+        {
+            var wedges = _activeProfile.Wedges;
+            for (int level = 0; level < depth; level++)
+            {
+                int idx = _submenuPathIndices[level];
+                if (idx < 0 || idx >= wedges.Count) break;
+                var w = wedges[idx];
+                string segTitle = w.GetDisplayLabel(tr);
+                if (string.IsNullOrWhiteSpace(segTitle))
+                    segTitle = tr ? $"Alt Menü {idx + 1}" : $"Submenu {idx + 1}";
+                segments.Add(segTitle);
+
+                var sep = new TextBlock
+                {
+                    Text = " › ",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 11
+                };
+                sep.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
+                _breadcrumbPanel.Children.Add(sep);
+
+                int targetDepth = level + 1;
+                _breadcrumbPanel.Children.Add(CreateBreadcrumbButton(segTitle, targetDepth, isCurrent: targetDepth == depth));
+                wedges = w.SubmenuWedges;
+            }
+        }
+
+        CurrentBreadcrumbText = string.Join(" › ", segments);
+        AutomationProperties.SetName(_submenuNavBar, CurrentBreadcrumbText);
+    }
+
+    private Button CreateBreadcrumbButton(string label, int targetDepth, bool isCurrent)
+    {
+        var btn = new Button
+        {
+            Content = label,
+            Padding = new Thickness(6, 2, 6, 2),
+            FontSize = 11,
+            FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal,
+            IsEnabled = !isCurrent,
+            Margin = new Thickness(0, 0, 2, 0)
+        };
+        AutomationProperties.SetName(btn, label);
+        btn.Click += (_, _) => NavigateToSubmenuDepth(targetDepth);
+        return btn;
     }
 
     public bool AddAppProfile(string processName, int wedgeCount = 6)
@@ -176,6 +623,16 @@ public sealed class QuickWheelStudioView : UserControl
         var match = (_profileCombo.ItemsSource as IEnumerable<QuickWheelProfile>)?.FirstOrDefault(p => p.Id == saved.Id);
         if (match is not null) _profileCombo.SelectedItem = match;
         ConfigUpdated?.Invoke();
+        return true;
+    }
+
+    public bool SelectProfileById(string profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return false;
+        var match = (_profileCombo.ItemsSource as IEnumerable<QuickWheelProfile>)?.FirstOrDefault(p =>
+            p.Id.Equals(profileId, StringComparison.OrdinalIgnoreCase));
+        if (match is null) return false;
+        _profileCombo.SelectedItem = match;
         return true;
     }
 
@@ -249,6 +706,10 @@ public sealed class QuickWheelStudioView : UserControl
         mainGrid.Children.Add(previewBorder);
 
         _previewCanvas.WedgeClicked += SelectWedgeForEdit;
+        _previewCanvas.CenterClicked += () =>
+        {
+            if (CurrentSubmenuDepth > 0) NavigateSubmenuBack();
+        };
 
         // Right editor panel
         var editor = new StackPanel();
@@ -346,30 +807,105 @@ public sealed class QuickWheelStudioView : UserControl
         timingRow.Children.Add(_animSlider);
         editor.Children.Add(timingRow);
 
+        // Submenu breadcrumb & back navigation bar
+        _submenuNavBar.CornerRadius = new CornerRadius(8);
+        _submenuNavBar.Padding = new Thickness(8, 5, 8, 5);
+        _submenuNavBar.Margin = new Thickness(0, 0, 0, 8);
+        _submenuNavBar.BorderThickness = new Thickness(1);
+        _submenuNavBar.SetResourceReference(Border.BackgroundProperty, "RecessedBrush");
+        _submenuNavBar.SetResourceReference(Border.BorderBrushProperty, "HairlineSubtleBrush");
+
+        var navGrid = new Grid();
+        navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _btnSubmenuBack.Padding = new Thickness(8, 3, 8, 3);
+        _btnSubmenuBack.Click += (_, _) => NavigateSubmenuBack();
+        Grid.SetColumn(_btnSubmenuBack, 0);
+        navGrid.Children.Add(_btnSubmenuBack);
+
+        _breadcrumbPanel.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_breadcrumbPanel, 2);
+        navGrid.Children.Add(_breadcrumbPanel);
+
+        _submenuDepthBadge.FontSize = 10.5;
+        _submenuDepthBadge.VerticalAlignment = VerticalAlignment.Center;
+        _submenuDepthBadge.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
+        Grid.SetColumn(_submenuDepthBadge, 4);
+        navGrid.Children.Add(_submenuDepthBadge);
+
+        _submenuNavBar.Child = navGrid;
+        editor.Children.Add(_submenuNavBar);
+
         _selectedWedgeHeader.FontWeight = FontWeights.SemiBold;
         _selectedWedgeHeader.FontSize = 12;
         _selectedWedgeHeader.Margin = new Thickness(0, 0, 0, 6);
         _selectedWedgeHeader.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         editor.Children.Add(_selectedWedgeHeader);
 
-        _wedgeLabelBox.Margin = new Thickness(0, 0, 0, 6);
-        editor.Children.Add(_wedgeLabelBox);
+        var labelIconRow = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        labelIconRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
+        labelIconRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+        labelIconRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        Grid.SetColumn(_wedgeLabelBox, 0);
+        labelIconRow.Children.Add(_wedgeLabelBox);
+
+        _wedgeIconCombo.ItemsSource = QuickWheelService.SupportedIconKeys;
+        Grid.SetColumn(_wedgeIconCombo, 2);
+        labelIconRow.Children.Add(_wedgeIconCombo);
+        editor.Children.Add(labelIconRow);
 
         _wedgeActionKindCombo.ItemsSource = Enum.GetValues<QuickWheelActionKind>();
         _wedgeActionKindCombo.Margin = new Thickness(0, 0, 0, 6);
+        _wedgeActionKindCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_loading) UpdateWedgeActionTargetAvailability();
+        };
         editor.Children.Add(_wedgeActionKindCombo);
 
         _wedgeTargetBox.Margin = new Thickness(0, 0, 0, 8);
         editor.Children.Add(_wedgeTargetBox);
 
+        var wedgeButtonsRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
         _btnSaveWedge.Padding = new Thickness(12, 5, 12, 5);
-        _btnSaveWedge.HorizontalAlignment = HorizontalAlignment.Left;
+        _btnSaveWedge.Margin = new Thickness(0, 0, 6, 4);
         _btnSaveWedge.Click += (_, _) =>
         {
             var kind = _wedgeActionKindCombo.SelectedItem is QuickWheelActionKind k ? k : QuickWheelActionKind.None;
-            ApplyWedgeEdits(_wedgeLabelBox.Text, kind, _wedgeTargetBox.Text);
+            string? iconKey = _wedgeIconCombo.SelectedItem as string;
+            ApplyWedgeEdits(_wedgeLabelBox.Text, kind, _wedgeTargetBox.Text, iconKey);
         };
-        editor.Children.Add(_btnSaveWedge);
+        wedgeButtonsRow.Children.Add(_btnSaveWedge);
+
+        _btnEnterSubmenu.Padding = new Thickness(10, 5, 10, 5);
+        _btnEnterSubmenu.Margin = new Thickness(0, 0, 6, 4);
+        _btnEnterSubmenu.Click += (_, _) => EnterSelectedSubmenu();
+        wedgeButtonsRow.Children.Add(_btnEnterSubmenu);
+
+        _btnCreateSubmenu.Padding = new Thickness(10, 5, 10, 5);
+        _btnCreateSubmenu.Margin = new Thickness(0, 0, 6, 4);
+        _btnCreateSubmenu.Click += (_, _) =>
+        {
+            string? iconKey = _wedgeIconCombo.SelectedItem as string;
+            CreateNestedSubmenuOnSelectedWedge(_wedgeLabelBox.Text, iconKey, childWedgeCount: 4, enterImmediately: true);
+        };
+        wedgeButtonsRow.Children.Add(_btnCreateSubmenu);
+
+        _btnAddChildWedge.Padding = new Thickness(10, 5, 10, 5);
+        _btnAddChildWedge.Margin = new Thickness(0, 0, 6, 4);
+        _btnAddChildWedge.Click += (_, _) => SelectOrExpandEmptyChildSlot();
+        wedgeButtonsRow.Children.Add(_btnAddChildWedge);
+
+        _btnClearWedge.Padding = new Thickness(10, 5, 10, 5);
+        _btnClearWedge.Margin = new Thickness(0, 0, 0, 4);
+        _btnClearWedge.Click += (_, _) => ClearSelectedWedge();
+        wedgeButtonsRow.Children.Add(_btnClearWedge);
+
+        editor.Children.Add(wedgeButtonsRow);
 
         _statusText.FontSize = 11;
         _statusText.Margin = new Thickness(0, 6, 0, 4);
@@ -676,13 +1212,21 @@ public sealed class QuickWheelStudioView : UserControl
             var profiles = _wheelService.GetProfiles();
             _profileCombo.DisplayMemberPath = nameof(QuickWheelProfile.Name);
             _profileCombo.ItemsSource = profiles;
-            _activeProfile = profiles.FirstOrDefault();
+            string? prevProfileId = _activeProfile?.Id;
+            _activeProfile = profiles.FirstOrDefault(p => p.Id.Equals(prevProfileId, StringComparison.OrdinalIgnoreCase))
+                             ?? profiles.FirstOrDefault();
             _profileCombo.SelectedItem = _activeProfile;
+
+            // Validate submenu path against reloaded profile
+            if (_activeProfile is null || ResolveWedgesForPath(_activeProfile, _submenuPathIndices) is null)
+                _submenuPathIndices.Clear();
 
             if (_activeProfile is not null)
             {
-                _wedgeCountCombo.SelectedItem = _activeProfile.WedgeCount;
-                _selectedWedgeIndex = Math.Clamp(_selectedWedgeIndex, 0, _activeProfile.WedgeCount - 1);
+                int levelCount = GetCurrentLevelWedgeCount();
+                _wedgeCountCombo.SelectedItem = levelCount;
+                _selectedWedgeIndex = Math.Clamp(_selectedWedgeIndex, 0, Math.Max(0, levelCount - 1));
+                RebuildBreadcrumbBar();
                 PopulateSelectedWedgeEditor();
             }
 
@@ -730,6 +1274,7 @@ public sealed class QuickWheelStudioView : UserControl
             Dispatcher.BeginInvoke(() =>
             {
                 ApplyLocalization();
+                RebuildBreadcrumbBar();
                 PopulateSelectedWedgeEditor();
                 RefreshPreview();
                 UpdateGesturesSummary();
@@ -749,7 +1294,24 @@ public sealed class QuickWheelStudioView : UserControl
         _chkEnableBlur.Content = tr ? "Buzlu Cam" : "Frosted Glass";
         _btnAddProfile.Content = tr ? "+ Profil" : "+ Profile";
         _btnDeleteProfile.Content = tr ? "Sil" : "Del";
+        _btnSubmenuBack.Content = tr ? "← Geri" : "← Back";
         _btnSaveWedge.Content = tr ? "Dilimi Kaydet" : "Save Wedge";
+        _btnEnterSubmenu.Content = tr ? "Alt Menüye Gir ▸" : "Open Submenu ▸";
+        _btnCreateSubmenu.Content = tr ? "Alt Menü Yap" : "Make Submenu";
+        _btnAddChildWedge.Content = tr ? "+ Alt Dilim" : "+ Child Wedge";
+        _btnClearWedge.Content = tr ? "Dilimi Sil" : "Clear Wedge";
+
+        AutomationProperties.SetName(_btnSubmenuBack, (string)_btnSubmenuBack.Content);
+        AutomationProperties.SetName(_btnSaveWedge, (string)_btnSaveWedge.Content);
+        AutomationProperties.SetName(_btnEnterSubmenu, (string)_btnEnterSubmenu.Content);
+        AutomationProperties.SetName(_btnCreateSubmenu, (string)_btnCreateSubmenu.Content);
+        AutomationProperties.SetName(_btnAddChildWedge, (string)_btnAddChildWedge.Content);
+        AutomationProperties.SetName(_btnClearWedge, (string)_btnClearWedge.Content);
+        AutomationProperties.SetName(_wedgeCountCombo, tr ? "Düzey Dilim Sayısı (4/6/8/12)" : "Level Wedge Count (4/6/8/12)");
+        AutomationProperties.SetName(_wedgeIconCombo, tr ? "Dilim İkonu" : "Wedge Icon");
+        AutomationProperties.SetName(_wedgeLabelBox, tr ? "Dilim Etiketi" : "Wedge Label");
+        AutomationProperties.SetName(_wedgeActionKindCombo, tr ? "Dilim Eylem Türü" : "Wedge Action Kind");
+        AutomationProperties.SetName(_wedgeTargetBox, tr ? "Dilim Hedefi" : "Wedge Target");
 
         _gesturesHeader.Text = tr ? "Paylaşımlı Fare Hareketleri (#8) · Çizim Yakalama ve Atamalar" : "Shared Mouse Gestures (#8) · Capture Pad & Bindings";
         _gesturePadLabel.Text = tr ? "Burada\nçizerek\nyakala" : "Draw\ngesture\nhere";
@@ -764,17 +1326,50 @@ public sealed class QuickWheelStudioView : UserControl
 
     private void PopulateSelectedWedgeEditor()
     {
-        if (_activeProfile is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= _activeProfile.Wedges.Count)
+        var wedges = GetCurrentLevelWedges();
+        if (_activeProfile is null || wedges is null || _selectedWedgeIndex < 0 || _selectedWedgeIndex >= wedges.Count)
             return;
 
         bool tr = LocalizationService.Instance.IsTurkish;
-        var w = _activeProfile.Wedges[_selectedWedgeIndex];
+        int count = GetCurrentLevelWedgeCount();
+        var w = wedges[_selectedWedgeIndex];
+        var parent = GetCurrentParentWedge();
+        string contextName = parent is not null
+            ? $"{_activeProfile.Name} › {parent.GetDisplayLabel(tr)}"
+            : _activeProfile.Name;
+
         _selectedWedgeHeader.Text = tr
-            ? $"Dilim #{_selectedWedgeIndex + 1} / {_activeProfile.WedgeCount} ({_activeProfile.Name})"
-            : $"Wedge #{_selectedWedgeIndex + 1} / {_activeProfile.WedgeCount} ({_activeProfile.Name})";
-        _wedgeLabelBox.Text = w.GetDisplayLabel(tr);
-        _wedgeActionKindCombo.SelectedItem = w.ActionKind;
-        _wedgeTargetBox.Text = w.ActionTarget;
+            ? $"Dilim #{_selectedWedgeIndex + 1} / {count} ({contextName})"
+            : $"Wedge #{_selectedWedgeIndex + 1} / {count} ({contextName})";
+
+        bool prevLoading = _loading;
+        _loading = true;
+        try
+        {
+            _wedgeLabelBox.Text = w.GetDisplayLabel(tr);
+            _wedgeIconCombo.SelectedItem = QuickWheelService.SupportedIconKeys.FirstOrDefault(k =>
+                k.Equals(w.IconKey, StringComparison.OrdinalIgnoreCase)) ?? QuickWheelService.SupportedIconKeys[0];
+            _wedgeActionKindCombo.SelectedItem = w.ActionKind;
+            _wedgeTargetBox.Text = w.ActionTarget;
+        }
+        finally
+        {
+            _loading = prevLoading;
+        }
+
+        bool canNestMore = _submenuPathIndices.Count < QuickWheelService.MaxSubmenuDepth;
+        _btnEnterSubmenu.IsEnabled = w.ActionKind == QuickWheelActionKind.Submenu && canNestMore;
+        _btnCreateSubmenu.IsEnabled = canNestMore && w.ActionKind != QuickWheelActionKind.Submenu;
+        _btnAddChildWedge.Visibility = _submenuPathIndices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _btnAddChildWedge.IsEnabled = _submenuPathIndices.Count > 0;
+        _btnClearWedge.IsEnabled = true;
+        UpdateWedgeActionTargetAvailability();
+    }
+
+    private void UpdateWedgeActionTargetAvailability()
+    {
+        var kind = _wedgeActionKindCombo.SelectedItem is QuickWheelActionKind k ? k : QuickWheelActionKind.None;
+        _wedgeTargetBox.IsEnabled = kind != QuickWheelActionKind.None && kind != QuickWheelActionKind.Submenu;
     }
 
     private void PopulateCornerEditorFromSelection()
@@ -806,20 +1401,25 @@ public sealed class QuickWheelStudioView : UserControl
     private void RefreshPreview()
     {
         if (_activeProfile is null) return;
+        var wedges = GetCurrentLevelWedges();
+        if (wedges is null) return;
+        bool tr = LocalizationService.Instance.IsTurkish;
         var cfg = _wheelService.GetConfig();
         double previewRadius = Math.Min(134.0, cfg.OuterRadiusDip * 0.88);
+        var parent = GetCurrentParentWedge();
         _previewCanvas.RenderWheel(
-            _activeProfile.Wedges,
-            _activeProfile.WedgeCount,
+            wedges,
+            GetCurrentLevelWedgeCount(),
             previewRadius,
             cfg.InnerCancelRadiusDip * 0.88,
             _selectedWedgeIndex,
-            isSubmenu: false,
+            isSubmenu: _submenuPathIndices.Count > 0,
             opacity: cfg.Opacity,
             accentHexOverride: cfg.AccentHex,
             showIcons: cfg.ShowIcons,
             showLabels: cfg.ShowLabels,
-            enableBlur: cfg.EnableBlur);
+            enableBlur: cfg.EnableBlur,
+            submenuTitle: parent?.GetDisplayLabel(tr));
     }
 
     private void UpdateGesturesSummary()
@@ -848,8 +1448,10 @@ public sealed class QuickWheelStudioView : UserControl
         try
         {
             _activeProfile = p.DeepClone();
+            _submenuPathIndices.Clear();
             _wedgeCountCombo.SelectedItem = _activeProfile.WedgeCount;
             _selectedWedgeIndex = 0;
+            RebuildBreadcrumbBar();
             PopulateSelectedWedgeEditor();
             RefreshPreview();
         }
@@ -862,12 +1464,7 @@ public sealed class QuickWheelStudioView : UserControl
     private void OnWedgeCountChanged()
     {
         if (_loading || _activeProfile is null || _wedgeCountCombo.SelectedItem is not int count) return;
-        _activeProfile.WedgeCount = count;
-        _activeProfile = _wheelService.SaveProfile(_activeProfile);
-        _selectedWedgeIndex = Math.Clamp(_selectedWedgeIndex, 0, _activeProfile.WedgeCount - 1);
-        PopulateSelectedWedgeEditor();
-        RefreshPreview();
-        ConfigUpdated?.Invoke();
+        SetCurrentLevelWedgeCount(count);
     }
 
     private void OnAppearanceOrTriggerChanged()

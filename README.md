@@ -2,7 +2,7 @@
 
 A native, customizable Windows desktop experience built with C#, .NET 8, WPF and Windows APIs. Runs alongside Explorer instead of replacing the Windows shell.
 
-**Version: V3.0-DEV.6 (development preview — NOT a stable release).**
+**Version: V3.0-DEV.7 (development preview — NOT a stable release).**
 
 ## Features
 
@@ -20,7 +20,7 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
   - **#2 Dynamic Wallpaper:** lightweight animated procedural wallpaper layer (time-of-day + local cached weather, strict FPS cap, auto-pause, Reduced Motion static)
   - **#3 Smart Corners:** per-monitor corner actions, dwell delay, shared-seam guard, hysteresis & fullscreen/Gaming suppression
   - **#4 Gaming Mode:** safe read-only fullscreen/allowlist detection & reversible suspension/restore across pointer hooks, visualizer, wallpaper, ambient lighting & Dynamic Core
-  - **#5 Workspace Memory:** restart-safe app/geometry restore, dry-run preview, single-use per-app consent token & strict allowlist
+  - **#5 Workspace Memory:** restart-safe app/geometry restore, `--workspace-restore-prompt` startup preview prompt & opt-in startup control, version-safe dry-run preview, single-use per-app consent token, user-authorized live restoration with Approve/Decline/Cancel & strict allowlist
   - **#6 Dynamic Core 3.0:** smooth interruptible transitions, rich interactive notifications, quick controls & live status pills
   - **#7 Window Peek:** focusless non-activating live DWM thumbnail preview (`Alt+Shift+K` / Dock hover) with strict DRM/protected-window blocking
   - **#8 Mouse Gestures:** shared opt-in mouse-only coordinator (`WH_MOUSE_LL`, zero keylogging), 8-direction DPI-normalized recognizer & capture pad
@@ -31,7 +31,7 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
   - **#13 Ambient Lighting:** two-step explicit opt-in low-rate transient `32×18` palette sampling with fail-closed DRM protection & unmistakable LIVE indicators
   - **#14 Automation Studio:** local no-code typed trigger/condition/action rules, strictly allowlisted IK4RUS actions, dry-run preview, version-bound desktop impact authorization, strict JSON import validation, loop/self-event/cooldown guards & reversible undo
   - **#15 Performance Overlay:** lightweight opt-in HUD sharing the single `SystemMonitorService` stream, configurable sensors/position/scale/opacity/refresh/history/units, reversible click-through, Gaming Mode policies & honest FPS scope (zero game injection/hooks/drivers)
-  - **#16 Quick Wheel:** 4/6/8/12 radial wedges around cursor, nested submenus, app profiles, validated safe actions & visual Studio editor
+  - **#16 Quick Wheel:** 4/6/8/12 radial wedges around cursor, nested submenus (with full nested submenu child wedge visual editor, breadcrumb/back & depth guard), app profiles & validated safe actions
 
 ## Build & Runtime
 
@@ -56,13 +56,11 @@ dotnet run --project tests/IK4RUS.Desktop.Tests/IK4RUS.Desktop.Tests.csproj -c R
 
 ## Development status & honest restrictions
 
-The `V3.0-DEV.6` development preview preserves the `V2.0-DEV.6` baseline (`160 PASS`) and reaches **`192 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**) across all 16 V3.0 modules using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, `LIVE_TEST_PENDING.md`, and `PUBLISH_READINESS_AUDIT.md`). Controlled fixtures are **not** proof of live desktop behavior.
+The `V3.0-DEV.7` development preview preserves the `V2.0-DEV.6` baseline (`160 PASS`) and reaches **`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**) across all 16 V3.0 modules using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, `LIVE_TEST_PENDING.md`, and `PUBLISH_READINESS_AUDIT.md`). Controlled fixtures are **not** proof of live desktop behavior.
 
-Known honest limitations & partial boundaries in `V3.0-DEV.6`:
+Known honest limitations & platform boundaries in `V3.0-DEV.7`:
 - **All 16 V3.0 modules remain `LIVE_TEST_PENDING`** until verified in an interactive Windows 11 desktop session.
 - **Performance Overlay (#15) Game FPS:** Displays `Unavailable (N/A)` by default because IK4RUS performs zero game injection, hooks, drivers, or admin elevation; WPF UI ticks are never presented as game FPS.
-- **Workspace Memory (#5) Startup & Live Relaunch:** Core engine, single-use consent tokens, dry-run preview, per-app checkboxes, and production `Win32SafeWorkspaceLauncher`/`Win32WorkspaceStartupAdapter` exist, while live `--workspace-restore-prompt` startup handling and one-click live app-launch execution are intentionally not wired into dev UI yet.
-- **Quick Wheel (#16) Submenu Editor:** Runtime nested submenus (with depth guard and right-click back) and the default Media submenu work end-to-end; editing nested submenu child wedges inside the Settings Studio UI is not yet exposed (top-level wedges and profiles are editable in UI).
 - **Universal Preview (#12) Direct Desktop:** Triggers only inside Windows File Explorer windows (`CabinetWClass`/`ExploreWClass`), not directly on desktop shell icons (`Progman`/`WorkerW`).
 - **Ambient Lighting (#13) Hardware DRM:** Fails closed on WDA-protected and unverifiable windows, but Windows GDI/DWM cannot universally detect hardware/HDCP-only video overlays without WDA flags — stop Ambient Lighting manually during hardware-DRM playback.
 - **Dynamic Wallpaper (#2) Desktop Layer:** Non-destructive desktop-layer placement (`DesktopLayerHost`) behind desktop icons requires live Explorer session validation.

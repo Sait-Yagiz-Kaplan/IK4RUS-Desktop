@@ -51,6 +51,11 @@ public sealed class Ik4rusServiceHub : IDisposable
 {
     private readonly SettingsStore _settingsStore;
     private readonly MonitorService _monitorService;
+    private readonly IWorkspaceStartupAdapter? _workspaceStartupAdapter;
+    private readonly IWorkspaceMemoryLauncher? _workspaceLauncher;
+    private readonly IWindowLayoutBackend? _workspaceLayoutBackend;
+    private readonly bool _useLiveWin32WorkspaceLayoutBackend;
+    private IWindowLayoutBackend? _resolvedWorkspaceLayoutBackend;
     private readonly List<IIk4rusService> _createdServices = [];
     private readonly object _gate = new();
     private bool _disposed;
@@ -180,13 +185,27 @@ public sealed class Ik4rusServiceHub : IDisposable
 
     public WorkspaceMemoryService WorkspaceMemory => GetOrCreate(ref _workspaceMemory, () =>
     {
-        var svc = new WorkspaceMemoryService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableWorkspaceMemory);
+        var svc = new WorkspaceMemoryService(
+            _settingsStore.DataDirectory,
+            startupAdapter: _workspaceStartupAdapter,
+            launcher: _workspaceLauncher,
+            enabled: _settingsStore.Current.EnableWorkspaceMemory);
         svc.Configure(
             enabled: _settingsStore.Current.EnableWorkspaceMemory,
             requireExplicitConfirmation: _settingsStore.Current.WorkspaceMemoryRequireExplicitConfirm,
             autoPromptOnStartup: _settingsStore.Current.WorkspaceMemoryAutoPromptStartup);
         return svc;
     });
+
+    /// <summary>
+    /// Optional window layout backend for Workspace Memory UI preview &amp; restore.
+    /// In production (App.xaml.cs) uses Win32WindowLayoutBackend lazily on user action;
+    /// in automated tests stays null unless a synthetic fake backend is explicitly injected.
+    /// </summary>
+    public IWindowLayoutBackend? WorkspaceLayoutBackend =>
+        _workspaceLayoutBackend ?? (_useLiveWin32WorkspaceLayoutBackend
+            ? (_resolvedWorkspaceLayoutBackend ??= new Win32WindowLayoutBackend(WindowTracker, _monitorService))
+            : null);
 
     public MouseGestureService MouseGestures => GetOrCreate(ref _mouseGestures, () =>
         new MouseGestureService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableMouseGestures));
@@ -264,10 +283,18 @@ public sealed class Ik4rusServiceHub : IDisposable
     public Ik4rusServiceHub(
         SettingsStore settingsStore,
         MonitorService monitorService,
-        WindowsAudioControlService? sharedAudioControl = null)
+        WindowsAudioControlService? sharedAudioControl = null,
+        IWorkspaceStartupAdapter? workspaceStartupAdapter = null,
+        IWorkspaceMemoryLauncher? workspaceLauncher = null,
+        IWindowLayoutBackend? workspaceLayoutBackend = null,
+        bool useLiveWin32WorkspaceLayoutBackend = false)
     {
         _settingsStore = settingsStore;
         _monitorService = monitorService;
+        _workspaceStartupAdapter = workspaceStartupAdapter;
+        _workspaceLauncher = workspaceLauncher;
+        _workspaceLayoutBackend = workspaceLayoutBackend;
+        _useLiveWin32WorkspaceLayoutBackend = useLiveWin32WorkspaceLayoutBackend;
         if (sharedAudioControl is not null)
         {
             _audioControl = sharedAudioControl;

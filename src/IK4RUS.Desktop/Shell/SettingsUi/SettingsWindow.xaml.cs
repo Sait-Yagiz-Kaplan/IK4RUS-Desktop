@@ -347,10 +347,15 @@ public partial class SettingsWindow : Window
             _ambientLightingStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             AmbientLightingStudioHost.Content = _ambientLightingStudioView;
 
+            Func<IReadOnlyList<Core.Windows.LayoutMonitorInfo>>? wmMonitorProvider = _serviceHub.WorkspaceLayoutBackend is not null
+                ? () => _monitorService.GetMonitors().Select(Core.Windows.LayoutMonitorInfo.FromMonitorInfoModel).ToList()
+                : null;
             _v3WorkspaceSuiteView = new V3WorkspaceSuiteView(
                 _serviceHub.DesktopLayoutMemory,
                 _serviceHub.DesktopSpaces,
-                _serviceHub.WorkspaceMemory);
+                _serviceHub.WorkspaceMemory,
+                layoutBackend: _serviceHub.WorkspaceLayoutBackend,
+                monitorProvider: wmMonitorProvider);
             _v3WorkspaceSuiteView.SettingsChanged += SyncV3SuiteToSettings;
             _v3WorkspaceSuiteView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             _v3WorkspaceSuiteView.SwitchSpaceRequested += spaceId =>
@@ -1987,6 +1992,12 @@ public partial class SettingsWindow : Window
             s.EnableExplorerContextMenuOpenTheme = false;
         });
         SaveNoticeText.Text = LocalizationService.Instance.IsTurkish ? "Tüm HKCU entegrasyonları temizlendi" : "All HKCU integrations reverted";
+    }
+
+    public void ShowWorkspaceRestoreStartupPrompt()
+    {
+        SelectTab("workspaces");
+        _v3WorkspaceSuiteView?.ShowStartupRestorePrompt();
     }
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

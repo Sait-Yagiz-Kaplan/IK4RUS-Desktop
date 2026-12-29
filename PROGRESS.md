@@ -4,7 +4,18 @@
 - Clean `main` verified untouched at `d63b7e6ef9bb84b749b8b792f92e379e7d81d796` (V2.0-DEV.6).
 - Supplemental branch `origin/dev/v3-session-layouts` inspected at `ea1bb809d8b40540c4db681f5bce1c6d219f97f1`.
 - Active development branch: `dev/v3.0`.
-- Baseline regression verified: `160 PASS` (V2.0-DEV.6) -> `168 PASS` (V3.0-DEV.1) -> `173 PASS` (V3.0-DEV.2) -> `179 PASS` (V3.0-DEV.3) -> `185 PASS` (V3.0-DEV.4) -> `191 PASS` (V3.0-DEV.5) -> **`192 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (V3.0-DEV.6, `0 Warnings, 0 Errors`).
+- Baseline regression verified: `160 PASS` (V2.0-DEV.6) -> `168 PASS` (V3.0-DEV.1) -> `173 PASS` (V3.0-DEV.2) -> `179 PASS` (V3.0-DEV.3) -> `185 PASS` (V3.0-DEV.4) -> `191 PASS` (V3.0-DEV.5) -> `192 PASS` (V3.0-DEV.6) -> **`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (V3.0-DEV.7, `0 Warnings, 0 Errors`).
+
+## Functional Gap Closures — V3.0-DEV.7
+Closed the two concrete user-requested functional gaps identified in the `V3.0-DEV.6` audit (zero scope expansion, zero rewrites of completed features):
+1. **Quick Wheel (#16 — User Priority) Nested Submenu Child Wedge Visual Editor (`QuickWheelService.cs`, `QuickWheelStudioView.cs`):**
+   - Added full nested submenu navigation & editing in `QuickWheelStudioView`: Back button, clickable Breadcrumb bar with depth badge, preview center-click back, Enter Submenu, Make Submenu, `+ Child Wedge` slot picker/expander, Clear/Delete Wedge, per-level `4/6/8/12` wedge count validation, and curated Icon selector alongside label/action/target editing.
+   - Added `QuickWheelActionSafetyValidator.ValidateProfileTree` / `ValidateWedgeTree`, cycle-safe `DeepClone`, `QuickWheelService.TrySaveProfile`, and recursive persistence sanitization enforcing `MaxSubmenuDepth = 3`, preventing reference/ID cycles and unsafe nested actions while preserving the default Media submenu (`V3.0.29`).
+2. **Workspace Memory (#5) Real Startup Prompt & User-Authorized Live Restoration (`WorkspaceMemoryService.cs`, `SingleInstanceGuard.cs`, `Ik4rusServiceHub.cs`, `V3WorkspaceSuiteView.cs`, `SettingsWindow.xaml.cs`, `App.xaml.cs`):**
+   - Added `WorkspaceMemoryStartupCoordinator` for real `--workspace-restore-prompt` runtime handling + `SingleInstanceGuard` forwarding so secondary `--workspace-restore-prompt` launches route cleanly to the primary instance and strictly display preview/prompt ONLY (zero auto-launch).
+   - Wired explicit opt-in startup control in `V3WorkspaceSuiteView` (OFF default; real `Win32WorkspaceStartupAdapter` invoked only on intentional user action in production, hardened with `ValidateStartupExecutablePath` against shells/scripts/UNC/traversal; tests inject `InMemoryWorkspaceStartupAdapter`).
+   - Wired version-safe (`SnapshotVersion` + `SnapshotCapturedUtc`) dry-run preview, per-app approval checkboxes, single-use consent token binding, `Approve & Restore Selected`, `Decline`, and `Cancel` controls with bounded retry/cancellation, UI-thread safe marshaling, existing window matching, zero unrelated window mutation, and honest TR/EN full/partial/error/cancelled status reporting (`V3.0.30`).
+3. **Verification, Audit & Packaging (`V3.0-DEV.7`):** Clean Release builds across all 3 projects (`0 Warnings, 0 Errors`), full V2+V3 regression **`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`**, Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`** (DEV.6 isolated-process headless perf baseline reused), delta + artifact privacy/security scan clean, packaged as `V3.0-DEV.7` (preserving `DEV.1`..`DEV.6` untouched).
 
 ## Final Bounded Integration, Security & Publish-Readiness Pass — V3.0-DEV.6
 Concrete real-application integration defects identified during full 16-feature source audit and fixed:

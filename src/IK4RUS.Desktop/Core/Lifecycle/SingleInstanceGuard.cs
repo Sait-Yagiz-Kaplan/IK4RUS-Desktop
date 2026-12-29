@@ -45,12 +45,14 @@ public sealed class SingleInstanceGuard : IDisposable
     public const string ActivateMessageName = "IK4RUS_DESKTOP_ACTIVATE_EXISTING";
     public const string LegacyV02ActivateMessageName = "IK4RUS_DESKTOP_ACTIVATE_EXISTING_V02";
     public const string GracefulShutdownMessageName = "IK4RUS_DESKTOP_GRACEFUL_SHUTDOWN";
+    public const string WorkspaceRestorePromptMessageName = "IK4RUS_DESKTOP_WORKSPACE_RESTORE_PROMPT";
 
     private Mutex? _mutex;
     private HwndSource? _listenerSource;
     private readonly uint _activateMessageId;
     private readonly uint _legacyV02ActivateMessageId;
     private readonly uint _gracefulShutdownMessageId;
+    private readonly uint _workspaceRestorePromptMessageId;
     private bool _ownsMutex;
     private bool _disposed;
 
@@ -59,6 +61,7 @@ public sealed class SingleInstanceGuard : IDisposable
 
     public event Action? SecondaryLaunchReceived;
     public event Action? GracefulShutdownRequested;
+    public event Action? WorkspaceRestorePromptReceived;
 
     public SingleInstanceGuard(string mutexName = DefaultMutexName)
     {
@@ -66,6 +69,7 @@ public sealed class SingleInstanceGuard : IDisposable
         _activateMessageId = NativeMethods.RegisterWindowMessage(ActivateMessageName);
         _legacyV02ActivateMessageId = NativeMethods.RegisterWindowMessage(LegacyV02ActivateMessageName);
         _gracefulShutdownMessageId = NativeMethods.RegisterWindowMessage(GracefulShutdownMessageName);
+        _workspaceRestorePromptMessageId = NativeMethods.RegisterWindowMessage(WorkspaceRestorePromptMessageName);
 
         bool createdNew;
         try
@@ -102,6 +106,12 @@ public sealed class SingleInstanceGuard : IDisposable
         if (_legacyV02ActivateMessageId != 0)
             any |= NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, _legacyV02ActivateMessageId, new IntPtr(1), IntPtr.Zero);
         return any;
+    }
+
+    public bool NotifyExistingInstanceForWorkspaceRestorePrompt()
+    {
+        if (_workspaceRestorePromptMessageId == 0) return false;
+        return NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, _workspaceRestorePromptMessageId, new IntPtr(1), IntPtr.Zero);
     }
 
     /// <summary>
@@ -392,6 +402,11 @@ public sealed class SingleInstanceGuard : IDisposable
                 handled = true;
                 GracefulShutdownRequested?.Invoke();
             }
+        }
+        else if (_workspaceRestorePromptMessageId != 0 && umsg == _workspaceRestorePromptMessageId)
+        {
+            handled = true;
+            WorkspaceRestorePromptReceived?.Invoke();
         }
         return IntPtr.Zero;
     }

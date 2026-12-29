@@ -39,17 +39,48 @@ public sealed class QuickWheelWedge
             ? (!string.IsNullOrWhiteSpace(LabelTr) ? LabelTr : LabelEn)
             : (!string.IsNullOrWhiteSpace(LabelEn) ? LabelEn : LabelTr);
 
-    public QuickWheelWedge DeepClone() => new()
+    public QuickWheelWedge DeepClone() => DeepCloneCore(0, new HashSet<QuickWheelWedge>(ReferenceEqualityComparer.Instance));
+
+    internal QuickWheelWedge DeepCloneCore(int depth, HashSet<QuickWheelWedge> visited)
     {
-        Id = Id,
-        LabelTr = LabelTr,
-        LabelEn = LabelEn,
-        IconKey = IconKey,
-        AccentHexOverride = AccentHexOverride,
-        ActionKind = ActionKind,
-        ActionTarget = ActionTarget,
-        SubmenuWedges = SubmenuWedges.Select(w => w.DeepClone()).ToList()
-    };
+        if (!visited.Add(this) || depth > QuickWheelService.MaxSubmenuDepth + 1)
+        {
+            return new QuickWheelWedge
+            {
+                Id = Id,
+                LabelTr = LabelTr,
+                LabelEn = LabelEn,
+                IconKey = IconKey,
+                AccentHexOverride = AccentHexOverride,
+                ActionKind = QuickWheelActionKind.None,
+                ActionTarget = string.Empty,
+                SubmenuWedges = []
+            };
+        }
+
+        try
+        {
+            var clonedChildren = depth >= QuickWheelService.MaxSubmenuDepth
+                ? new List<QuickWheelWedge>()
+                : (SubmenuWedges ?? []).Select(w => w.DeepCloneCore(depth + 1, visited)).ToList();
+
+            return new QuickWheelWedge
+            {
+                Id = Id,
+                LabelTr = LabelTr,
+                LabelEn = LabelEn,
+                IconKey = IconKey,
+                AccentHexOverride = AccentHexOverride,
+                ActionKind = ActionKind,
+                ActionTarget = ActionTarget,
+                SubmenuWedges = clonedChildren
+            };
+        }
+        finally
+        {
+            visited.Remove(this);
+        }
+    }
 }
 
 public sealed class QuickWheelProfile
@@ -239,6 +270,88 @@ public static class QuickWheelActionSafetyValidator
         }
     }
 
+    public static TargetSafetyCheckResult ValidateProfileTree(QuickWheelProfile profile, bool strictWedgeCount = true)
+    {
+        if (profile is null)
+            return new(false, "NullProfile");
+
+        if (strictWedgeCount && !QuickWheelGeometry.SupportedWedgeCounts.Contains(profile.WedgeCount))
+            return new(false, $"InvalidWedgeCount({profile.WedgeCount})");
+
+        var visitedRefs = new HashSet<QuickWheelWedge>(ReferenceEqualityComparer.Instance);
+        var ancestorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var wedge in profile.Wedges ?? [])
+        {
+            var check = ValidateWedgeTree(wedge, currentDepth: 0, visitedRefs, ancestorIds, strictWedgeCount);
+            if (!check.IsAllowed)
+                return check;
+        }
+
+        return new(true, null);
+    }
+
+    public static TargetSafetyCheckResult ValidateWedgeTree(
+        QuickWheelWedge wedge,
+        int currentDepth = 0,
+        HashSet<QuickWheelWedge>? visitedRefs = null,
+        HashSet<string>? ancestorIds = null,
+        bool strictWedgeCount = true)
+    {
+        if (wedge is null)
+            return new(false, "NullWedge");
+
+        visitedRefs ??= new HashSet<QuickWheelWedge>(ReferenceEqualityComparer.Instance);
+        ancestorIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!visitedRefs.Add(wedge))
+            return new(false, "SubmenuCycleDetected");
+
+        bool addedId = false;
+        string normalizedId = (wedge.Id ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(normalizedId))
+        {
+            if (!ancestorIds.Add(normalizedId))
+            {
+                visitedRefs.Remove(wedge);
+                return new(false, $"SubmenuIdCycleDetected({normalizedId})");
+            }
+            addedId = true;
+        }
+
+        try
+        {
+            if (wedge.ActionKind == QuickWheelActionKind.Submenu)
+            {
+                if (currentDepth >= QuickWheelService.MaxSubmenuDepth)
+                    return new(false, $"SubmenuMaxDepthExceeded({QuickWheelService.MaxSubmenuDepth})");
+
+                var children = wedge.SubmenuWedges ?? [];
+                if (strictWedgeCount && children.Count > 0 &&
+                    !QuickWheelGeometry.SupportedWedgeCounts.Contains(children.Count))
+                {
+                    return new(false, $"InvalidSubmenuWedgeCount({children.Count})");
+                }
+
+                foreach (var child in children)
+                {
+                    var childCheck = ValidateWedgeTree(child, currentDepth + 1, visitedRefs, ancestorIds, strictWedgeCount);
+                    if (!childCheck.IsAllowed)
+                        return childCheck;
+                }
+
+                return new(true, null);
+            }
+
+            return Validate(wedge);
+        }
+        finally
+        {
+            visitedRefs.Remove(wedge);
+            if (addedId) ancestorIds.Remove(normalizedId);
+        }
+    }
+
     public static TargetSafetyCheckResult ValidateSafeHotkey(string chord)
     {
         if (string.IsNullOrWhiteSpace(chord))
@@ -376,6 +489,13 @@ public sealed class QuickWheelService : IIk4rusService
     public const int MaxProfiles = 24;
     public const int MaxSubmenuDepth = 3;
 
+    public static readonly string[] SupportedIconKeys =
+    [
+        "IconSpark", "IconSearch", "IconWindows", "IconMusic", "IconNext", "IconPrev",
+        "IconVolume", "IconCamera", "IconSliders", "IconFolder", "IconWorkspace",
+        "IconTimer", "IconCheck", "IconUndo", "IconLink", "IconKeyboard", "IconApp"
+    ];
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
@@ -476,6 +596,35 @@ public sealed class QuickWheelService : IIk4rusService
         }
     }
 
+    public bool TrySaveProfile(QuickWheelProfile profile, out QuickWheelProfile? saved, out string? error)
+    {
+        saved = null;
+        error = null;
+        if (profile is null)
+        {
+            error = "NullProfile";
+            return false;
+        }
+
+        var check = QuickWheelActionSafetyValidator.ValidateProfileTree(profile, strictWedgeCount: true);
+        if (!check.IsAllowed)
+        {
+            error = check.RejectionReason ?? "InvalidProfile";
+            return false;
+        }
+
+        try
+        {
+            saved = SaveProfile(profile);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     public QuickWheelProfile SaveProfile(QuickWheelProfile profile)
     {
         QuickWheelProfile savedCopy;
@@ -486,6 +635,7 @@ public sealed class QuickWheelService : IIk4rusService
                 clean.Id = "qwp-" + Guid.NewGuid().ToString("N")[..8];
             clean.WedgeCount = QuickWheelGeometry.NormalizeWedgeCount(clean.WedgeCount);
             EnsureWedgeListSize(clean.Wedges, clean.WedgeCount);
+            SanitizeWedgeListRecursive(clean.Wedges, currentDepth: 0);
 
             int idx = _profiles.FindIndex(p => p.Id.Equals(clean.Id, StringComparison.OrdinalIgnoreCase));
             if (idx >= 0) _profiles[idx] = clean;
@@ -498,6 +648,25 @@ public sealed class QuickWheelService : IIk4rusService
         ConfigChanged?.Invoke();
         return savedCopy;
     }
+
+    public static void EnsureSubmenuWedgeCount(QuickWheelWedge submenuWedge, int targetCount)
+    {
+        if (submenuWedge is null) return;
+        int normalized = QuickWheelGeometry.NormalizeWedgeCount(targetCount);
+        submenuWedge.SubmenuWedges ??= [];
+        EnsureWedgeListSize(submenuWedge.SubmenuWedges, normalized);
+    }
+
+    public static QuickWheelWedge CreateEmptyWedge(int oneBasedSlot) => new()
+    {
+        Id = "qw-" + Guid.NewGuid().ToString("N")[..8],
+        LabelTr = $"Boş {oneBasedSlot}",
+        LabelEn = $"Empty {oneBasedSlot}",
+        IconKey = "IconSpark",
+        ActionKind = QuickWheelActionKind.None,
+        ActionTarget = string.Empty,
+        SubmenuWedges = []
+    };
 
     public bool DeleteProfile(string profileId)
     {
@@ -734,15 +903,45 @@ public sealed class QuickWheelService : IIk4rusService
         while (wedges.Count < count)
         {
             int idx = wedges.Count + 1;
-            wedges.Add(new QuickWheelWedge
-            {
-                LabelTr = $"Boş {idx}",
-                LabelEn = $"Empty {idx}",
-                ActionKind = QuickWheelActionKind.None
-            });
+            wedges.Add(CreateEmptyWedge(idx));
         }
         if (wedges.Count > count)
             wedges.RemoveRange(count, wedges.Count - count);
+    }
+
+    private static void SanitizeWedgeListRecursive(List<QuickWheelWedge> wedges, int currentDepth)
+    {
+        for (int i = 0; i < wedges.Count; i++)
+        {
+            var w = wedges[i];
+            if (string.IsNullOrWhiteSpace(w.Id))
+                w.Id = "qw-" + Guid.NewGuid().ToString("N")[..8];
+
+            if (w.ActionKind == QuickWheelActionKind.Submenu)
+            {
+                if (currentDepth >= MaxSubmenuDepth)
+                {
+                    w.ActionKind = QuickWheelActionKind.None;
+                    w.ActionTarget = string.Empty;
+                    w.SubmenuWedges = [];
+                }
+                else
+                {
+                    w.ActionTarget = string.Empty;
+                    w.SubmenuWedges ??= [];
+                    if (w.SubmenuWedges.Count > 0)
+                    {
+                        EnsureWedgeListSize(w.SubmenuWedges, QuickWheelGeometry.NormalizeWedgeCount(w.SubmenuWedges.Count));
+                        SanitizeWedgeListRecursive(w.SubmenuWedges, currentDepth + 1);
+                    }
+                }
+            }
+            else
+            {
+                if (w.SubmenuWedges is { Count: > 0 })
+                    w.SubmenuWedges.Clear();
+            }
+        }
     }
 
     private void LoadOrSeed()
@@ -758,6 +957,7 @@ public sealed class QuickWheelService : IIk4rusService
                 {
                     var clean = p.DeepClone();
                     EnsureWedgeListSize(clean.Wedges, clean.WedgeCount);
+                    SanitizeWedgeListRecursive(clean.Wedges, currentDepth: 0);
                     _profiles.Add(clean);
                 }
                 if (_profiles.Count > 0) return;
