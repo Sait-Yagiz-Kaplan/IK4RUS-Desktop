@@ -293,6 +293,15 @@ public sealed class AppSettings
     public bool EnableSmartCorners { get; set; } = false;
     public bool EnableSpotlightCursor { get; set; } = false;
 
+    // V3.0-DEV.3 Modules (STRICTLY opt-in OFF by default; independent toggles; zero background work when disabled)
+    public bool EnableGamingMode { get; set; } = false;
+    public string GamingDetectionMode { get; set; } = "FullscreenAndAllowlist"; // ManualOnly | AllowlistOnly | FullscreenAndAllowlist
+    public bool EnableDynamicWallpaper { get; set; } = false;
+    public bool EnableAmbientLighting { get; set; } = false;
+    public string AmbientLightingTargetMonitor { get; set; } = string.Empty;
+    public string AmbientLightingScope { get; set; } = "DynamicCore"; // DynamicCore | WholeApp | AccentPreviewOnly
+    public double AmbientLightingSampleRateHz { get; set; } = 2.0;
+
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];
     public List<RecentLaunchEntry> RecentLaunches { get; set; } = [];

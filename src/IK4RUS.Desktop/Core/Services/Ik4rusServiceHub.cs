@@ -1,7 +1,9 @@
+using IK4RUS.Desktop.Core.Ambient;
 using IK4RUS.Desktop.Core.Audio;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Corners;
 using IK4RUS.Desktop.Core.Downloads;
+using IK4RUS.Desktop.Core.Gaming;
 using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.Focus;
 using IK4RUS.Desktop.Core.Gestures;
@@ -92,6 +94,8 @@ public sealed class Ik4rusServiceHub : IDisposable
     private QuickWheelService? _quickWheel;
     private SmartCornersService? _smartCorners;
     private SpotlightCursorService? _spotlightCursor;
+    private GamingModeService? _gamingMode;
+    private AmbientLightingService? _ambientLighting;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -189,8 +193,25 @@ public sealed class Ik4rusServiceHub : IDisposable
     public SpotlightCursorService SpotlightCursor => GetOrCreate(ref _spotlightCursor, () =>
         new SpotlightCursorService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableSpotlightCursor));
 
+    public GamingModeService GamingMode => GetOrCreate(ref _gamingMode, () =>
+        new GamingModeService(
+            _settingsStore.DataDirectory,
+            Performance,
+            Notifications,
+            enabled: _settingsStore.Current.EnableGamingMode));
+
+    public AmbientLightingService AmbientLighting => GetOrCreate(ref _ambientLighting, () =>
+        new AmbientLightingService(
+            _settingsStore.DataDirectory,
+            () => _monitorService.GetMonitors(),
+            sampler: null,
+            performance: Performance,
+            enabled: _settingsStore.Current.EnableAmbientLighting));
+
     public bool HasCreatedPointerServices =>
         _quickWheel is not null || _mouseGestures is not null || _smartCorners is not null || _spotlightCursor is not null;
+    public bool HasCreatedGamingMode => _gamingMode is not null;
+    public bool HasCreatedAmbientLighting => _ambientLighting is not null;
 
     /// <summary>
     /// Safe non-allocating Audio Focus status accessor so Control Center queries never

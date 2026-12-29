@@ -72,6 +72,21 @@ public static class WallpaperMediaValidator
                 "Existing Windows wallpaper preserved.");
         }
 
+        if (config.Kind == WallpaperKind.DynamicProcedural)
+        {
+            bool validScene = DynamicWallpaperEngine.AvailableSceneIds.Contains(
+                config.DynamicSceneId ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+            if (!validScene)
+            {
+                return new WallpaperValidationResult(false, WallpaperKind.DynamicProcedural, "UNKNOWN_DYNAMIC_SCENE",
+                    "Bilinmeyen dinamik duvar kâğıdı sahnesi.",
+                    "Unknown dynamic procedural wallpaper scene.");
+            }
+            return new WallpaperValidationResult(true, WallpaperKind.DynamicProcedural, "OK",
+                "Dinamik prosedürel duvar kâğıdı doğrulandı (saat ve önbellek hava durumu uyumlu).",
+                "Dynamic procedural wallpaper validated (time & cached-weather aware).");
+        }
+
         if (config.Kind == WallpaperKind.TimeOfDay)
         {
             if (config.TimeOfDayPaths is null || config.TimeOfDayPaths.Count == 0)
@@ -371,7 +386,7 @@ public sealed class WallpaperStudioController : IDisposable
         if (config.Kind == WallpaperKind.WindowsNative)
             return false;
 
-        if (config.Kind is WallpaperKind.Video or WallpaperKind.AnimatedGif or WallpaperKind.Slideshow)
+        if (config.Kind is WallpaperKind.Video or WallpaperKind.AnimatedGif or WallpaperKind.Slideshow or WallpaperKind.DynamicProcedural)
             return config.UserExplicitlyEnabledLive;
 
         // Static / TimeOfDay also require explicit selection (non-WindowsNative + valid path)

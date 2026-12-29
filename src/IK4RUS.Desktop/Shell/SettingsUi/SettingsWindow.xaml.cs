@@ -22,6 +22,8 @@ using IK4RUS.Desktop.Settings;
 using IK4RUS.Desktop.Shell.Focus;
 using IK4RUS.Desktop.Shell.Onboarding;
 using IK4RUS.Desktop.Shell.Profiles;
+using IK4RUS.Desktop.Shell.Ambient;
+using IK4RUS.Desktop.Shell.Gaming;
 using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.Spaces;
 using IK4RUS.Desktop.Shell.VisualizerStudio;
@@ -71,9 +73,14 @@ public partial class SettingsWindow : Window
     private WallpaperStudioView? _wallpaperStudioView;
     private V3WorkspaceSuiteView? _v3WorkspaceSuiteView;
     private QuickWheelStudioView? _quickWheelStudioView;
+    private GamingModeStudioView? _gamingModeStudioView;
+    private AmbientLightingStudioView? _ambientLightingStudioView;
 
     public V3WorkspaceSuiteView? V3WorkspaceSuite => _v3WorkspaceSuiteView;
     public QuickWheelStudioView? QuickWheelStudio => _quickWheelStudioView;
+    public GamingModeStudioView? GamingModeStudio => _gamingModeStudioView;
+    public AmbientLightingStudioView? AmbientLightingStudio => _ambientLightingStudioView;
+    public WallpaperStudioView? WallpaperStudio => _wallpaperStudioView;
     private readonly ObservableCollection<CustomCommandEntry> _customCommands = [];
     private readonly ObservableCollection<CoreSlotItem> _coreSlots = [];
     private readonly ObservableCollection<UserAliasItem> _userAliases = [];
@@ -302,13 +309,24 @@ public partial class SettingsWindow : Window
             };
             SmartProfilesHost.Content = _smartProfilesView;
 
+            _gamingModeStudioView = new GamingModeStudioView(_serviceHub.GamingMode);
+            _gamingModeStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _gamingModeStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            GamingModeStudioHost.Content = _gamingModeStudioView;
+
             _wallpaperStudioView = new WallpaperStudioView(_serviceHub);
             _wallpaperStudioView.WallpaperApplied += cfg =>
             {
+                _settingsStore.Update(s => s.EnableDynamicWallpaper = cfg.Kind == Core.Services.WallpaperKind.DynamicProcedural && cfg.UserExplicitlyEnabledLive);
                 SettingsApplied?.Invoke();
                 NotificationRequested?.Invoke($"Wallpaper Studio · {cfg.Kind}");
             };
             WallpaperStudioHost.Content = _wallpaperStudioView;
+
+            _ambientLightingStudioView = new AmbientLightingStudioView(_serviceHub.AmbientLighting, _monitorService);
+            _ambientLightingStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _ambientLightingStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            AmbientLightingStudioHost.Content = _ambientLightingStudioView;
 
             _v3WorkspaceSuiteView = new V3WorkspaceSuiteView(
                 _serviceHub.DesktopLayoutMemory,
@@ -348,6 +366,22 @@ public partial class SettingsWindow : Window
                     SettingsApplied?.Invoke();
                 }
             };
+            _v3WorkspaceSuiteView.RollbackSpaceRequested += () =>
+            {
+                var res = _serviceHub.DesktopSpaces.RollbackLastSwitch(
+                    applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                    applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                    undoWindowLayout: () => _serviceHub.DesktopLayoutMemory.UndoLastRestore());
+                if (res.Success)
+                {
+                    _settingsStore.Update(s => s.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                    _v3WorkspaceSuiteView.Refresh();
+                    SettingsApplied?.Invoke();
+                    NotificationRequested?.Invoke(LocalizationService.Instance.IsTurkish
+                        ? $"Alan geçişi geri alındı · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}"
+                        : $"Space switch rolled back · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}");
+                }
+            };
             V3WorkspaceSuiteHost.Content = _v3WorkspaceSuiteView;
 
             _quickWheelStudioView = new QuickWheelStudioView(
@@ -372,7 +406,7 @@ public partial class SettingsWindow : Window
         _searchIndex.AddRange(
         [
             new("general", NavGeneral, "genel general dil language web arama search google"),
-            new("appearance", NavAppearance, "gorunum appearance vurgu accent opaklik opacity hiz animasyon dwm blur paralaks hareket"),
+            new("appearance", NavAppearance, "gorunum appearance vurgu accent opaklik opacity hiz animasyon dwm blur paralaks hareket dynamic wallpaper canli duvar kagidi prosedurel aurora ambient lighting ortam aydinlatma"),
             new("themes", NavThemes, "temalar themes studio pistachio amethyst glacier crimson solar sakura midas monochrome cyber mocha album wallpaper sync kontrast json"),
             new("core", NavCore, "dynamic core kapsul saat boyut kucuk buyuk konum ust sol sag hover oyun game mode tam ekran tekerlek ses bildirim notification hub sessiz kuyruk quiet winrt"),
             new("media", NavMedia, "medya media muzik music album sync gorsellestirici visualizer wasapi fps bant duraklatma audio focus ses odagi ducking oncelik haric discord lyrics sarki sozu lrclib lrc capture ekran goruntusu ocr recorder kayit video replay instant aac"),
@@ -384,7 +418,7 @@ public partial class SettingsWindow : Window
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
             new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
-            new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600"),
+            new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600 gaming mode oyun modu allowlist tam ekran fullscreen bastirma"),
             new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance"),
             new("about", NavAbout, "hakkinda about surum version font inter jetbrains mono")
         ]);
@@ -1939,6 +1973,20 @@ public partial class SettingsWindow : Window
             s.QuickWheelActivationTrigger = _serviceHub.QuickWheel.GetConfig().ActivationTrigger.ToString();
             s.EnableSmartCorners = _serviceHub.SmartCorners.IsEnabled;
             s.EnableSpotlightCursor = _serviceHub.SpotlightCursor.IsEnabled;
+            if (_serviceHub.HasCreatedGamingMode)
+            {
+                var gmCfg = _serviceHub.GamingMode.GetConfig();
+                s.EnableGamingMode = gmCfg.Enabled;
+                s.GamingDetectionMode = gmCfg.DetectionMode.ToString();
+            }
+            if (_serviceHub.HasCreatedAmbientLighting)
+            {
+                var ambCfg = _serviceHub.AmbientLighting.GetConfig();
+                s.EnableAmbientLighting = ambCfg.Enabled;
+                s.AmbientLightingTargetMonitor = ambCfg.TargetMonitorDevice;
+                s.AmbientLightingScope = ambCfg.Scope.ToString();
+                s.AmbientLightingSampleRateHz = ambCfg.SampleRateHz;
+            }
         });
         SettingsApplied?.Invoke();
     }
@@ -1950,7 +1998,9 @@ public partial class SettingsWindow : Window
         _visualizerStudioView?.Dispose();
         _focusStudioView?.Dispose();
         _smartProfilesView?.Dispose();
+        _gamingModeStudioView?.Dispose();
         _wallpaperStudioView?.Dispose();
+        _ambientLightingStudioView?.Dispose();
         _v3WorkspaceSuiteView?.Dispose();
         _quickWheelStudioView?.Dispose();
         base.OnClosed(e);

@@ -560,6 +560,10 @@
                                 <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,14,0,0">
                                     <ContentControl x:Name="WallpaperStudioHost" />
                                 </Border>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="10" Margin="0,12,0,0">
+                                    <ContentControl x:Name="AmbientLightingStudioHost" />
+                                </Border>
                             </StackPanel>
 
                             <!-- 3. TEMALAR (IK4RUS Theme Studio) -->
@@ -1743,6 +1747,10 @@
 
                                 <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="10" Margin="0,14,0,0">
                                     <ContentControl x:Name="SmartProfilesHost" />
+                                </Border>
+
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="10" Margin="0,12,0,0">
+                                    <ContentControl x:Name="GamingModeStudioHost" />
                                 </Border>
                             </StackPanel>
 

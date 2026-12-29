@@ -22,6 +22,7 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
 {
     private readonly Image _imageLayer;
     private readonly MediaElement _videoLayer;
+    private readonly DynamicWallpaperCanvas _dynamicLayer;
     private readonly TranslateTransform _parallaxTransform;
     private readonly ScaleTransform _overscanTransform;
     private readonly DispatcherTimer _slideshowTimer;
@@ -41,13 +42,14 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
     public string? ActiveMediaPath => _activeMediaPath;
     public double ParallaxOffsetX => _parallaxTransform.X;
     public double ParallaxOffsetY => _parallaxTransform.Y;
+    public DynamicWallpaperCanvas DynamicCanvas => _dynamicLayer;
 
     /// <summary>
     /// Optional decode width cap for compact in-app previews (0 = full native resolution for desktop hosts).
     /// </summary>
     public int MaxDecodeWidth { get; set; }
 
-    public WallpaperRenderSurface()
+    public WallpaperRenderSurface(WeatherService? weatherService = null, Func<int>? fpsCapResolver = null)
     {
         ClipToBounds = true;
         Background = Brushes.Transparent;
@@ -57,6 +59,11 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
         var tg = new TransformGroup();
         tg.Children.Add(_overscanTransform);
         tg.Children.Add(_parallaxTransform);
+
+        _dynamicLayer = new DynamicWallpaperCanvas(weatherService, fpsCapResolver)
+        {
+            Visibility = Visibility.Collapsed
+        };
 
         _imageLayer = new Image
         {
@@ -89,6 +96,7 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
             }
         };
 
+        Children.Add(_dynamicLayer);
         Children.Add(_imageLayer);
         Children.Add(_videoLayer);
 
@@ -159,6 +167,15 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
             case WallpaperKind.Video:
                 LoadVideo(_config.SourcePath);
                 break;
+
+            case WallpaperKind.DynamicProcedural:
+                _imageLayer.Visibility = Visibility.Collapsed;
+                _videoLayer.Visibility = Visibility.Collapsed;
+                _dynamicLayer.Visibility = Visibility.Visible;
+                _dynamicLayer.SetPaused(_isPaused);
+                _dynamicLayer.Configure(DynamicWallpaperParameters.FromConfig(_config), activate: true);
+                _activeMediaPath = $"dynamic://{_config.DynamicSceneId}";
+                break;
         }
 
         return check;
@@ -173,6 +190,7 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
         {
             _gifTimer.Stop();
             _slideshowTimer.Stop();
+            _dynamicLayer.SetPaused(true);
             if (_config.Kind == WallpaperKind.Video)
             {
                 try { _videoLayer.Pause(); } catch { }
@@ -182,7 +200,9 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
         }
         else
         {
-            if (_config.Kind == WallpaperKind.AnimatedGif && _gifFrames is { Length: > 1 })
+            if (_config.Kind == WallpaperKind.DynamicProcedural)
+                _dynamicLayer.SetPaused(false);
+            else if (_config.Kind == WallpaperKind.AnimatedGif && _gifFrames is { Length: > 1 })
                 _gifTimer.Start();
             else if (_config.Kind == WallpaperKind.Slideshow)
                 _slideshowTimer.Start();
@@ -195,6 +215,9 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
 
     public void UpdateParallax(double normalizedCursorX, double normalizedCursorY)
     {
+        if (_config.Kind == WallpaperKind.DynamicProcedural)
+            _dynamicLayer.SetPointerNormalized(normalizedCursorX, normalizedCursorY);
+
         var (ox, oy) = WallpaperParallaxCalculator.ComputeOffset(
             normalizedCursorX, normalizedCursorY,
             _config.EnableSubtleParallax, _isPaused, MotionEngine.IsReducedMotionActive);
@@ -292,6 +315,8 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
     {
         _gifTimer.Stop();
         _slideshowTimer.Stop();
+        _dynamicLayer.Stop();
+        _dynamicLayer.Visibility = Visibility.Collapsed;
         _gifFrames = null;
         _imageLayer.Source = null;
         _imageLayer.Visibility = Visibility.Collapsed;
@@ -311,6 +336,7 @@ public sealed class WallpaperRenderSurface : Grid, IDisposable
         if (_disposed) return;
         _disposed = true;
         StopActivePlayback();
+        _dynamicLayer.Dispose();
     }
 }
 
@@ -329,7 +355,7 @@ public sealed class WallpaperSurfaceWindow : Window, IDisposable
     public WallpaperRenderSurface Surface => _surface;
     public DesktopHostDiagnostics HostDiagnostics => _layerHost.GetDiagnostics();
 
-    public WallpaperSurfaceWindow(MonitorInfoModel monitor)
+    public WallpaperSurfaceWindow(MonitorInfoModel monitor, WeatherService? weatherService = null, Func<int>? fpsCapResolver = null)
     {
         MonitorDevice = monitor.DeviceName;
         WindowStyle = WindowStyle.None;
@@ -345,7 +371,7 @@ public sealed class WallpaperSurfaceWindow : Window, IDisposable
         Width = Math.Max(320, monitor.DipWidth);
         Height = Math.Max(240, monitor.DipHeight);
 
-        _surface = new WallpaperRenderSurface();
+        _surface = new WallpaperRenderSurface(weatherService, fpsCapResolver);
         Content = _surface;
         _layerHost = new DesktopLayerHost(this);
         SourceInitialized += (_, _) => _layerHost.Attach(initialEditMode: false, clickThrough: true);
@@ -371,15 +397,17 @@ public sealed class WallpaperHostManager : IDisposable
 {
     private readonly WallpaperStudioController _controller;
     private readonly MonitorService _monitorService;
+    private readonly WeatherService? _weatherService;
     private readonly Dictionary<string, WallpaperSurfaceWindow> _hosts = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     public int ActiveSurfaceCount => _hosts.Count;
 
-    public WallpaperHostManager(WallpaperStudioController controller, MonitorService monitorService)
+    public WallpaperHostManager(WallpaperStudioController controller, MonitorService monitorService, WeatherService? weatherService = null)
     {
         _controller = controller;
         _monitorService = monitorService;
+        _weatherService = weatherService;
         _controller.MonitorWallpaperApplied += OnMonitorWallpaperApplied;
         _controller.PauseStateChanged += OnPauseStateChanged;
     }
@@ -398,7 +426,7 @@ public sealed class WallpaperHostManager : IDisposable
 
         if (!_hosts.TryGetValue(monitorDevice, out var host))
         {
-            host = new WallpaperSurfaceWindow(mon);
+            host = new WallpaperSurfaceWindow(mon, _weatherService, () => _controller.EffectiveFpsCap(config));
             _hosts[monitorDevice] = host;
             host.Show();
         }

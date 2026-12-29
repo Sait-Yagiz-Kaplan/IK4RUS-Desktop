@@ -537,6 +537,7 @@ public sealed class DesktopLayoutMemoryService : IIk4rusService
             ? $"Layout {DateTime.Now:HH:mm}"
             : name.Trim();
 
+        NamedDesktopLayout result;
         lock (_gate)
         {
             string id = !string.IsNullOrWhiteSpace(existingId)
@@ -558,9 +559,10 @@ public sealed class DesktopLayoutMemoryService : IIk4rusService
             };
             _namedLayouts[id] = layout;
             SavePersistedLocked();
-            LayoutsChanged?.Invoke();
-            return layout;
+            result = layout;
         }
+        LayoutsChanged?.Invoke();
+        return result;
     }
 
     public NamedDesktopLayout? CaptureNamedLayout(string name, string? existingId = null)

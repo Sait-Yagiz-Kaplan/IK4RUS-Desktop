@@ -17,6 +17,7 @@ public enum ActiveThemeSource
     SelectedTheme,
     WindowsAccentSync,
     WallpaperSync,
+    AmbientLighting,
     AlbumSync,
     TemporaryPreview
 }
@@ -47,6 +48,7 @@ public sealed class ThemeManager : IDisposable
 
     private ResolvedThemePalette? _previewPalette;
     private ResolvedThemePalette? _albumSyncPalette;
+    private ResolvedThemePalette? _ambientLightingPalette;
     private ResolvedThemePalette? _wallpaperSyncPalette;
     private ResolvedThemePalette? _windowsAccentPalette;
 
@@ -581,6 +583,17 @@ public sealed class ThemeManager : IDisposable
 
     public string? LastWallpaperPath => _lastWallpaperPath;
 
+    /// <summary>
+    /// Applies or clears a transient opt-in Ambient Lighting palette (Feature #13).
+    /// Passing null cleanly reverts to the user's underlying theme/sync priority stack.
+    /// </summary>
+    public void ApplyAmbientLightingPalette(ResolvedThemePalette? palette, int transitionMs = 360)
+    {
+        if (_ambientLightingPalette is null && palette is null) return;
+        _ambientLightingPalette = palette;
+        DispatchSafe(() => RecomputeAndApply(transitionMs));
+    }
+
     public ResolvedThemePalette ResolveEffectiveWholeAppPalette(out ActiveThemeSource source)
     {
         // Priority 1: Temporary Preview (Theme Studio hover / editor — preserve editor's Glass & Shadow sliders)
@@ -597,21 +610,28 @@ public sealed class ThemeManager : IDisposable
             return ApplyStudio2Overrides(_albumSyncPalette);
         }
 
-        // Priority 3: Wallpaper Sync
+        // Priority 3: Explicit opt-in Ambient Lighting session (transient only)
+        if (_ambientLightingPalette is not null)
+        {
+            source = ActiveThemeSource.AmbientLighting;
+            return ApplyStudio2Overrides(_ambientLightingPalette);
+        }
+
+        // Priority 4: Wallpaper Sync
         if (_wallpaperSyncEnabled && _wallpaperSyncPalette is not null)
         {
             source = ActiveThemeSource.WallpaperSync;
             return ApplyStudio2Overrides(_wallpaperSyncPalette);
         }
 
-        // Priority 4: Windows Accent Sync (read-only DWM accent)
+        // Priority 5: Windows Accent Sync (read-only DWM accent)
         if (_windowsAccentSyncEnabled && _windowsAccentPalette is not null)
         {
             source = ActiveThemeSource.WindowsAccentSync;
             return ApplyStudio2Overrides(_windowsAccentPalette);
         }
 
-        // Priority 5: User's Selected Theme (preserve custom theme's saved Glass & Shadow material settings)
+        // Priority 6: User's Selected Theme (preserve custom theme's saved Glass & Shadow material settings)
         source = ActiveThemeSource.SelectedTheme;
         return ApplyStudio2Overrides(_selectedTheme.Palette.Resolve(), preservePaletteMaterial: !_selectedTheme.IsBuiltIn);
     }
@@ -620,6 +640,7 @@ public sealed class ThemeManager : IDisposable
     {
         if (_previewPalette is not null) return _previewPalette;
         if (_albumSyncScope != AlbumSyncScope.Off && _albumSyncPalette is not null) return _albumSyncPalette;
+        if (_ambientLightingPalette is not null) return _ambientLightingPalette;
         if (_wallpaperSyncEnabled && _wallpaperSyncPalette is not null) return _wallpaperSyncPalette;
         return _selectedTheme.Palette.Resolve();
     }

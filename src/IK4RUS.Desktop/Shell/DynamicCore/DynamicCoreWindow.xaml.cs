@@ -32,6 +32,7 @@ public partial class DynamicCoreWindow : Window
     private const double HoverHeight = 38.0;
     private const double ExpandedWidth = 444.0;
     private const double ExpandedHeight = 242.0;
+    private const double ExpandedWithControlsHeight = 278.0;
     private const double MusicCompactHeight = 42.0;
     private const double MusicHoverWidth = 396.0;
     private const double MusicHoverHeight = 48.0;
@@ -41,7 +42,7 @@ public partial class DynamicCoreWindow : Window
     private const double ControlCenterAnchorWidth = 232.0;
     private const double ControlCenterAnchorHeight = 36.0;
     private const double NotifMinWidth = 210.0;
-    private const double NotifMaxWidth = 380.0;
+    private const double NotifMaxWidth = 436.0;
     private const double NotifHeight = 42.0;
 
     private readonly MonitorService _monitorService;
@@ -58,7 +59,11 @@ public partial class DynamicCoreWindow : Window
     private double _pendingSurfaceW = 560.0;
     private double _pendingSurfaceH = 340.0;
     private readonly CoreNotificationQueue _notificationQueue = new();
+    private CoreNotificationItem? _activeNotificationItem;
     private CoreNotificationPriority _activeNotificationPriority = CoreNotificationPriority.Low;
+    private readonly List<DynamicCoreQuickControl> _quickControls = [];
+    private int _interruptedTransitionCount;
+    private bool _morphInProgress;
 
     private readonly ObservableCollection<LaunchItem> _expandedFavorites = [];
 
@@ -145,6 +150,9 @@ public partial class DynamicCoreWindow : Window
     public event Action? RecorderStopRequested;
     public event Action? ReplaySaveRequested;
     public event Action? OpenRecorderRequested;
+    public event Action? AmbientStopRequested;
+    public event Action<string>? NotificationActionRequested;
+    public event Action<string>? QuickControlInvoked;
 
     private Core.Recorder.RecordingIndicatorSnapshot? _latestRecorderSnapshot;
 
@@ -163,6 +171,12 @@ public partial class DynamicCoreWindow : Window
     public bool HasVisibleContextPill => RestingContextPill.Visibility == Visibility.Visible;
     public bool HasVisibleRecorderStopButton => CoreRecStopBtn.Visibility == Visibility.Visible;
     public bool HasVisibleReplaySaveButton => CoreReplaySaveBtn.Visibility == Visibility.Visible;
+    public bool HasVisibleAmbientStopButton => CoreAmbientStopBtn.Visibility == Visibility.Visible;
+    public bool HasVisibleNotificationAction => NotificationActionButton.Visibility == Visibility.Visible;
+    public int QuickControlCount => _quickControls.Count;
+    public int InterruptedTransitionCount => _interruptedTransitionCount;
+    public int ActiveMorphGeneration => _morphGeneration;
+    public int QueuedNotificationCount => _notificationQueue.Count;
     public bool IsCoreContextFeedEligible => IsVisible && !_sm.ShouldStopRenderingAndAnalysis;
     public bool IsCurrentMediaSourcePinned => _sm.LatestMedia.IsSourcePinned;
     public bool IsExtendedStripActive =>
@@ -203,12 +217,18 @@ public partial class DynamicCoreWindow : Window
         _transientTimer = new DispatcherTimer();
         _transientTimer.Tick += (_, _) =>
         {
+            if (_sm.IsNotificationAutoDismissPaused)
+            {
+                _transientTimer.Stop();
+                return;
+            }
             _transientTimer.Stop();
             if (_sm.CurrentState == DynamicCoreState.Notification && _notificationQueue.TryDequeue(out var next) && next is not null)
             {
                 DisplayNotificationNow(next);
                 return;
             }
+            _activeNotificationItem = null;
             _activeNotificationPriority = CoreNotificationPriority.Low;
             _sm.OnTransientTimerElapsed(_scheduledTransientGen);
         };
@@ -315,7 +335,79 @@ public partial class DynamicCoreWindow : Window
         ControlCenterAnchorLabel.Text = loc.Get("core.control_center");
         MusicSourceButton.ToolTip = loc.Get("core.media.switch_source");
 
+        RebuildQuickControlsUi();
         UpdateClockDisplay(DateTime.Now);
+    }
+
+    /// <summary>
+    /// Registers or updates an extensible Dynamic Core 3.0 quick interaction control chip
+    /// displayed inside Expanded Core. Only safe `ik4rus://` internal action URIs are accepted.
+    /// </summary>
+    public bool RegisterOrUpdateQuickControl(DynamicCoreQuickControl control)
+    {
+        if (control is null || string.IsNullOrWhiteSpace(control.Id) || !control.HasSafeActionUri)
+            return false;
+
+        int idx = _quickControls.FindIndex(c => c.Id.Equals(control.Id, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+            _quickControls[idx] = control;
+        else if (_quickControls.Count < 6)
+            _quickControls.Add(control);
+        else
+            return false;
+
+        RebuildQuickControlsUi();
+        return true;
+    }
+
+    public bool RemoveQuickControl(string controlId)
+    {
+        int removed = _quickControls.RemoveAll(c => c.Id.Equals(controlId, StringComparison.OrdinalIgnoreCase));
+        if (removed > 0) RebuildQuickControlsUi();
+        return removed > 0;
+    }
+
+    public bool InvokeQuickControl(string controlId)
+    {
+        var ctrl = _quickControls.FirstOrDefault(c => c.Id.Equals(controlId, StringComparison.OrdinalIgnoreCase));
+        if (ctrl is null || !ctrl.HasSafeActionUri) return false;
+        _sm.CollapseManual();
+        QuickControlInvoked?.Invoke(ctrl.ActionUri);
+        return true;
+    }
+
+    private void RebuildQuickControlsUi()
+    {
+        ExpandedQuickControlsHost.Children.Clear();
+        if (_quickControls.Count == 0)
+        {
+            ExpandedQuickControlsHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        bool tr = LocalizationService.Instance.IsTurkish;
+        foreach (var ctrl in _quickControls.OrderBy(c => c.Order).ThenBy(c => c.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            var btn = new System.Windows.Controls.Button
+            {
+                Style = (Style)FindResource("GhostButtonStyle"),
+                Content = ctrl.GetLabel(tr),
+                FontSize = 10.5,
+                FontWeight = ctrl.IsActive ? FontWeights.SemiBold : FontWeights.Medium,
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(0, 0, 6, 4),
+                Tag = ctrl.Id
+            };
+            btn.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, ctrl.IsActive ? "AccentBrush" : "SecondaryBrush");
+            btn.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, ctrl.IsActive ? "AccentWashBrush" : "SubtleTileSurfaceBrush");
+            btn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                InvokeQuickControl(ctrl.Id);
+            };
+            ExpandedQuickControlsHost.Children.Add(btn);
+        }
+        ExpandedQuickControlsHost.Visibility = Visibility.Visible;
     }
 
     public void ApplySettings(
@@ -686,6 +778,32 @@ public partial class DynamicCoreWindow : Window
         ReplaySaveRequested?.Invoke();
     }
 
+    private void CoreAmbientStopBtn_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        AmbientStopRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Displays or clears the unmistakable live Ambient Lighting active capture indicator pill on Dynamic Core.
+    /// </summary>
+    public void UpdateAmbientLightingContext(bool active, string? monitorLabel = null, bool immediate = false)
+    {
+        if (active)
+        {
+            string label = string.IsNullOrWhiteSpace(monitorLabel) ? "AMBIENT LIVE" : $"AMBIENT · {monitorLabel}";
+            _sm.SetContextPill(DynamicCoreContextKind.AmbientLighting, label);
+        }
+        else
+        {
+            _sm.ClearContextPill(DynamicCoreContextKind.AmbientLighting);
+        }
+
+        RefreshRestingChrome(DateTime.Now);
+        if (_sm.CurrentState == DynamicCoreState.Idle)
+            ApplyVisualState(DynamicCoreState.Idle, immediate: immediate);
+    }
+
     private void RestingContextPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_sm.HighestPriorityContext?.Kind is DynamicCoreContextKind.Recording or DynamicCoreContextKind.Replay)
@@ -760,12 +878,14 @@ public partial class DynamicCoreWindow : Window
 
             bool isRec = activeContext.Kind == DynamicCoreContextKind.Recording;
             bool isReplay = activeContext.Kind == DynamicCoreContextKind.Replay;
+            bool isAmbient = activeContext.Kind == DynamicCoreContextKind.AmbientLighting;
             bool isPaused = _latestRecorderSnapshot?.RecorderState == Core.Recorder.RecorderState.Paused;
 
-            RestingContextPillDot.Visibility = (isRec || isReplay) ? Visibility.Visible : Visibility.Collapsed;
+            RestingContextPillDot.Visibility = (isRec || isReplay || isAmbient) ? Visibility.Visible : Visibility.Collapsed;
             CoreRecPauseBtn.Visibility = isRec ? Visibility.Visible : Visibility.Collapsed;
             CoreRecStopBtn.Visibility = isRec ? Visibility.Visible : Visibility.Collapsed;
             CoreReplaySaveBtn.Visibility = isReplay ? Visibility.Visible : Visibility.Collapsed;
+            CoreAmbientStopBtn.Visibility = isAmbient ? Visibility.Visible : Visibility.Collapsed;
 
             if (isRec)
             {
@@ -777,6 +897,14 @@ public partial class DynamicCoreWindow : Window
                 CoreRecPauseBtn.Content = isPaused ? "▶" : "⏸";
                 CoreRecPauseBtn.ToolTip = isPaused ? (LocalizationService.Instance.IsTurkish ? "Devam Et" : "Resume") : (LocalizationService.Instance.IsTurkish ? "Duraklat" : "Pause");
                 CoreRecStopBtn.ToolTip = LocalizationService.Instance.IsTurkish ? "Kaydı Durdur" : "Stop Recording";
+            }
+            else if (isAmbient)
+            {
+                RestingContextPillDot.Fill = (Brush)FindResource("AccentBrush");
+                RestingContextPillText.Foreground = (Brush)FindResource("AccentBrush");
+                RestingContextPill.Background = (Brush)FindResource("AccentWashBrush");
+                RestingContextPill.BorderBrush = (Brush)FindResource("AccentRimBrush");
+                CoreAmbientStopBtn.ToolTip = LocalizationService.Instance.IsTurkish ? "Ortam Aydınlatmasını Durdur" : "Stop Ambient Lighting";
             }
             else if (isReplay)
             {
@@ -800,6 +928,7 @@ public partial class DynamicCoreWindow : Window
             CoreRecPauseBtn.Visibility = Visibility.Collapsed;
             CoreRecStopBtn.Visibility = Visibility.Collapsed;
             CoreReplaySaveBtn.Visibility = Visibility.Collapsed;
+            CoreAmbientStopBtn.Visibility = Visibility.Collapsed;
             RestingContextPillText.Text = string.Empty;
             RestingTrailingDots.Visibility = resting.ShowTrailingDots ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -877,37 +1006,128 @@ public partial class DynamicCoreWindow : Window
         CoreNotificationPriority priority = CoreNotificationPriority.Normal)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
-        var item = new CoreNotificationItem(message, kind, priority, _sm.NotificationDurationMs);
+        ShowRichNotification(new CoreNotificationItem(message, kind, priority, _sm.NotificationDurationMs));
+    }
 
-        // Non-overlapping priority queue: if another notification is active, queue unless higher priority preempts
-        if (_sm.CurrentState == DynamicCoreState.Notification && priority <= _activeNotificationPriority)
+    /// <summary>
+    /// Dynamic Core 3.0 rich notification entry point supporting subtitle, optional safe interactive
+    /// action button (`ik4rus://`), progress strip, non-lossy priority preemption, and hover-to-pause.
+    /// </summary>
+    public void ShowRichNotification(CoreNotificationItem item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.Message)) return;
+
+        // Non-overlapping priority queue: lower/equal priority queues behind active notification;
+        // higher priority preempts cleanly while re-queueing the interrupted notification so nothing is silently lost.
+        if (_sm.CurrentState == DynamicCoreState.Notification)
         {
-            _notificationQueue.Enqueue(item);
-            return;
+            if (item.Priority <= _activeNotificationPriority)
+            {
+                _notificationQueue.Enqueue(item);
+                return;
+            }
+            if (_activeNotificationItem is not null)
+            {
+                _notificationQueue.RequeueInterrupted(_activeNotificationItem);
+            }
         }
 
         DisplayNotificationNow(item);
     }
 
+    public bool TriggerActiveNotificationAction()
+    {
+        var active = _activeNotificationItem;
+        if (active is null || !active.HasSafeAction) return false;
+        string uri = active.ActionUri!.Trim();
+        DismissCurrentNotification();
+        NotificationActionRequested?.Invoke(uri);
+        return true;
+    }
+
+    public void DismissCurrentNotification()
+    {
+        _transientTimer.Stop();
+        if (_notificationQueue.TryDequeue(out var next) && next is not null)
+        {
+            DisplayNotificationNow(next);
+            return;
+        }
+        _activeNotificationItem = null;
+        _activeNotificationPriority = CoreNotificationPriority.Low;
+        _sm.DismissActiveNotification();
+    }
+
+    private void NotificationActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        TriggerActiveNotificationAction();
+    }
+
+    private void NotificationDismissButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        DismissCurrentNotification();
+    }
+
     private void DisplayNotificationNow(CoreNotificationItem item)
     {
+        _activeNotificationItem = item;
         _activeNotificationPriority = item.Priority;
         NotificationCheckBadge.Visibility = Visibility.Visible;
         NotificationArtBadge.Visibility = Visibility.Collapsed;
         NotificationText.Text = item.Message;
-        NotificationSubText.Visibility = Visibility.Collapsed;
 
+        if (!string.IsNullOrWhiteSpace(item.Subtitle))
+        {
+            NotificationSubText.Text = item.Subtitle;
+            NotificationSubText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            NotificationSubText.Text = string.Empty;
+            NotificationSubText.Visibility = Visibility.Collapsed;
+        }
+
+        if (item.HasSafeAction)
+        {
+            NotificationActionButton.Content = item.ActionLabel;
+            NotificationActionButton.Visibility = Visibility.Visible;
+            NotificationDismissButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            NotificationActionButton.Visibility = Visibility.Collapsed;
+            NotificationDismissButton.Visibility = item.Priority >= CoreNotificationPriority.High
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (item.ClampedProgress is double ratio)
+        {
+            NotificationProgressTrack.Visibility = Visibility.Visible;
+            double trackW = NotificationProgressTrack.ActualWidth > 20 ? NotificationProgressTrack.ActualWidth : 240.0;
+            NotificationProgressFill.Width = Math.Round(trackW * ratio);
+        }
+        else
+        {
+            NotificationProgressTrack.Visibility = Visibility.Collapsed;
+            NotificationProgressFill.Width = 0;
+        }
+
+        int durMs = Math.Clamp(item.DurationMs > 0 ? item.DurationMs : _sm.NotificationDurationMs, 1000, 6000);
         if (_sm.CurrentState == DynamicCoreState.Notification)
         {
             _scheduledTransientGen = _sm.TransientTimerGeneration;
             _transientTimer.Stop();
-            _transientTimer.Interval = TimeSpan.FromMilliseconds(item.DurationMs);
-            _transientTimer.Start();
+            _transientTimer.Interval = TimeSpan.FromMilliseconds(durMs);
+            if (!_sm.IsNotificationAutoDismissPaused)
+                _transientTimer.Start();
             ApplyVisualState(DynamicCoreState.Notification, immediate: false);
         }
         else
         {
-            _sm.TriggerNotification(item.DurationMs, item.Kind.ToString());
+            _sm.TriggerNotification(durMs, item.Kind.ToString());
         }
     }
 
@@ -1036,8 +1256,12 @@ public partial class DynamicCoreWindow : Window
 
     private void OnTrackChangeToastRequested(string title, string? artist)
     {
+        _activeNotificationItem = null;
         NotificationCheckBadge.Visibility = Visibility.Collapsed;
         NotificationArtBadge.Visibility = Visibility.Visible;
+        NotificationActionButton.Visibility = Visibility.Collapsed;
+        NotificationDismissButton.Visibility = Visibility.Collapsed;
+        NotificationProgressTrack.Visibility = Visibility.Collapsed;
         NotificationArtImage.Source = _sm.LatestMedia.AlbumArt;
         NotificationText.Text = title;
         if (!string.IsNullOrWhiteSpace(artist))
@@ -1092,6 +1316,9 @@ public partial class DynamicCoreWindow : Window
 
     private void ApplyVisualState(DynamicCoreState target, bool immediate)
     {
+        if (_morphInProgress && !immediate)
+            _interruptedTransitionCount++;
+        _morphInProgress = !immediate;
         int gen = ++_morphGeneration;
 
         bool needsFocus = target is DynamicCoreState.Expanded or DynamicCoreState.MusicExpanded;
@@ -1128,7 +1355,7 @@ public partial class DynamicCoreWindow : Window
 
             case DynamicCoreState.Expanded:
                 targetW = ExpandedWidth;
-                targetH = ExpandedHeight;
+                targetH = _quickControls.Count > 0 ? ExpandedWithControlsHeight : ExpandedHeight;
                 targetRadius = 20;
                 morphMs = DesignTokens.CoreMorphMs;
                 useSpring = true;
@@ -1177,8 +1404,12 @@ public partial class DynamicCoreWindow : Window
                     NotificationSubText.Visibility == Visibility.Visible
                         ? MeasureTextWidth(NotificationSubText.Text ?? string.Empty, 10.5, FontWeights.Normal)
                         : 0);
-                targetW = Math.Clamp(textWidth + 78.0, NotifMinWidth, NotifMaxWidth);
-                targetH = NotificationSubText.Visibility == Visibility.Visible ? 46.0 : NotifHeight;
+                double actionExtra = NotificationActionButton.Visibility == Visibility.Visible
+                    ? MeasureTextWidth(NotificationActionButton.Content?.ToString() ?? string.Empty, 10.5, FontWeights.SemiBold) + 46.0
+                    : (NotificationDismissButton.Visibility == Visibility.Visible ? 26.0 : 0.0);
+                targetW = Math.Clamp(textWidth + 78.0 + actionExtra, NotifMinWidth, NotifMaxWidth);
+                targetH = (NotificationSubText.Visibility == Visibility.Visible ? 46.0 : NotifHeight) +
+                          (NotificationProgressTrack.Visibility == Visibility.Visible ? 6.0 : 0.0);
                 targetRadius = 17;
                 morphMs = DesignTokens.CoreMorphMs - 40;
                 useSpring = false;
@@ -1194,7 +1425,8 @@ public partial class DynamicCoreWindow : Window
                 double extraDateW = _clockShowDate && !resting.ShowExtendedInfoStrip ? 64.0 : 0.0;
                 double extraSecW = _clockShowSeconds && !resting.ShowExtendedInfoStrip ? 26.0 : 0.0;
                 double extraRecControlsW = CoreRecStopBtn.Visibility == Visibility.Visible ? 58.0
-                    : CoreReplaySaveBtn.Visibility == Visibility.Visible ? 34.0 : 0.0;
+                    : CoreReplaySaveBtn.Visibility == Visibility.Visible ? 34.0
+                    : CoreAmbientStopBtn.Visibility == Visibility.Visible ? 30.0 : 0.0;
                 double extraPillW = !resting.ShowExtendedInfoStrip && _sm.HighestPriorityContext is not null
                     ? Math.Clamp(RestingContextPillText.Text.Length * 7.4 + 44.0 + extraRecControlsW, 84.0, 232.0)
                     : 0.0;
@@ -1219,7 +1451,7 @@ public partial class DynamicCoreWindow : Window
         UpdateAccentSheenBrush(target);
 
         double desiredWinW = Math.Clamp(Math.Ceiling(targetW + 44.0), 252.0, 560.0);
-        double desiredWinH = Math.Clamp(Math.Ceiling(targetH + _topOffsetDip + 28.0), 76.0, 340.0);
+        double desiredWinH = Math.Clamp(Math.Ceiling(targetH + _topOffsetDip + 28.0), 76.0, 360.0);
 
         if (immediate)
         {
@@ -1466,11 +1698,14 @@ public partial class DynamicCoreWindow : Window
 
     private void SetLayerVisibilityImmediate(DynamicCoreState state)
     {
+        _morphInProgress = false;
         foreach (var (el, key) in GetAllLayers())
         {
             el.BeginAnimation(OpacityProperty, null);
-            el.Visibility = key == state ? Visibility.Visible : Visibility.Collapsed;
-            el.Opacity = key == state ? 1.0 : 0.0;
+            bool active = key == state;
+            el.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            el.Opacity = active ? 1.0 : 0.0;
+            el.IsHitTestVisible = active;
         }
     }
 
@@ -1481,17 +1716,34 @@ public partial class DynamicCoreWindow : Window
             if (key == active)
             {
                 el.Visibility = Visibility.Visible;
-                MotionEngine.AnimateOpacity(el, 1.0, DesignTokens.ContentMs);
+                el.IsHitTestVisible = true;
+                MotionEngine.AnimateOpacity(el, 1.0, DesignTokens.ContentMs, () =>
+                {
+                    if (_morphGeneration == generation)
+                        _morphInProgress = false;
+                });
             }
             else if (el.Visibility == Visibility.Visible)
             {
-                MotionEngine.AnimateOpacity(el, 0.0, 110, () =>
+                // Disable hit-testing immediately on outgoing layers so rapid interruptions never intercept clicks
+                el.IsHitTestVisible = false;
+                if (el.Opacity <= 0.02)
                 {
-                    if (_morphGeneration == generation && _sm.CurrentState != key)
+                    el.BeginAnimation(OpacityProperty, null);
+                    el.Opacity = 0.0;
+                    el.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    MotionEngine.AnimateOpacity(el, 0.0, 110, () =>
                     {
-                        el.Visibility = Visibility.Collapsed;
-                    }
-                });
+                        // Collapse ANY layer that is no longer the current active state (fixes rapid A->B->C stale-visible leak!)
+                        if (_sm.CurrentState != key)
+                        {
+                            el.Visibility = Visibility.Collapsed;
+                        }
+                    });
+                }
             }
         }
     }
@@ -1694,6 +1946,13 @@ public partial class DynamicCoreWindow : Window
             MotionEngine.AnimateOpacity(CoreCapsule, _panelOpacity, 140);
         }
 
+        if (_sm.CurrentState == DynamicCoreState.Notification)
+        {
+            _sm.OnPointerEnter();
+            _transientTimer.Stop();
+            return;
+        }
+
         if (_hoverDelayMs <= 20)
         {
             _sm.OnPointerEnter();
@@ -1712,6 +1971,14 @@ public partial class DynamicCoreWindow : Window
         if (_autoHideAtRest && _sm.CurrentState is DynamicCoreState.Idle or DynamicCoreState.Hover)
         {
             MotionEngine.AnimateOpacity(CoreCapsule, 0.34, 220);
+        }
+        if (_sm.CurrentState == DynamicCoreState.Notification)
+        {
+            _sm.OnPointerLeave();
+            _scheduledTransientGen = _sm.TransientTimerGeneration;
+            _transientTimer.Interval = TimeSpan.FromMilliseconds(Math.Min(1400, _sm.NotificationDurationMs));
+            _transientTimer.Start();
+            return;
         }
         if (_sm.CurrentState is DynamicCoreState.Hover or DynamicCoreState.MusicHover)
         {

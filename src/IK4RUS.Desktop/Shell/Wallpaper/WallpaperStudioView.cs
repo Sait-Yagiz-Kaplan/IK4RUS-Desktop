@@ -28,6 +28,14 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
     private readonly TextBox _eveningBox;
     private readonly TextBox _nightBox;
     private readonly StackPanel _timeOfDayPanel;
+    private readonly StackPanel _dynamicPanel;
+    private readonly ComboBox _dynamicSceneCombo;
+    private readonly CheckBox _dynamicWeatherCacheCheck;
+    private readonly ComboBox _dynamicWeatherCityCombo;
+    private readonly CheckBox _dynamicInteractiveCheck;
+    private readonly CheckBox _dynamicReducedMotionCheck;
+    private readonly Button _btnDynamicPauseToggle;
+    private readonly TextBlock _dynamicWeatherStatusText;
     private readonly CheckBox _audioMutedCheck;
     private readonly CheckBox _parallaxCheck;
     private readonly CheckBox _wallpaperSyncCheck;
@@ -88,7 +96,7 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
         root.Children.Add(header);
 
         // Controlled in-app live preview stage (bounded decode width prevents 4K full-res RAM retention in 96px preview)
-        _previewSurface = new WallpaperRenderSurface { Height = 96, MaxDecodeWidth = 480 };
+        _previewSurface = new WallpaperRenderSurface(hub.Weather, () => hub.Performance.CurrentPolicy.MaxVisualizerFps) { Height = 96, MaxDecodeWidth = 480 };
         var previewHost = new Border
         {
             Height = 98,
@@ -117,12 +125,13 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
                 WallpaperKind.Video,
                 WallpaperKind.AnimatedGif,
                 WallpaperKind.Slideshow,
-                WallpaperKind.TimeOfDay
+                WallpaperKind.TimeOfDay,
+                WallpaperKind.DynamicProcedural
             }
         };
         _kindCombo.SelectionChanged += (_, _) => UpdateKindVisibility();
         _fitCombo = new ComboBox { Width = 96, Margin = new Thickness(0, 0, 8, 4), ItemsSource = new[] { "Fill", "Fit", "Stretch", "Center" }, SelectedIndex = 0 };
-        _fpsCombo = new ComboBox { Width = 72, Margin = new Thickness(0, 0, 0, 4), ItemsSource = new[] { 15, 30, 60 }, SelectedItem = 30 };
+        _fpsCombo = new ComboBox { Width = 72, Margin = new Thickness(0, 0, 0, 4), ItemsSource = new[] { 10, 15, 24, 30, 60 }, SelectedItem = 24 };
         row1.Children.Add(_monitorCombo);
         row1.Children.Add(_kindCombo);
         row1.Children.Add(_fitCombo);
@@ -148,6 +157,51 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
         _timeOfDayPanel.Children.Add(_eveningBox);
         _timeOfDayPanel.Children.Add(_nightBox);
         root.Children.Add(_timeOfDayPanel);
+
+        // V3.0 Dynamic Procedural Wallpaper panel (visible when Kind == DynamicProcedural)
+        _dynamicPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 6) };
+        var dynRow1 = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        _dynamicSceneCombo = new ComboBox
+        {
+            Width = 152,
+            Margin = new Thickness(0, 0, 8, 4),
+            ItemsSource = DynamicWallpaperEngine.AvailableSceneIds,
+            SelectedIndex = 0
+        };
+        _dynamicWeatherCityCombo = new ComboBox
+        {
+            Width = 128,
+            Margin = new Thickness(0, 0, 8, 4),
+            ItemsSource = WeatherService.BuiltInCityCatalog.Select(c => c.Name).ToList(),
+            SelectedItem = "İstanbul"
+        };
+        _btnDynamicPauseToggle = new Button { Content = "Önizlemeyi Duraklat", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 0, 4) };
+        _btnDynamicPauseToggle.Click += (_, _) =>
+        {
+            _previewSurface.SetPaused(!_previewSurface.IsPaused);
+            ApplyLocalizedTexts();
+        };
+        dynRow1.Children.Add(_dynamicSceneCombo);
+        dynRow1.Children.Add(_dynamicWeatherCityCombo);
+        dynRow1.Children.Add(_btnDynamicPauseToggle);
+        _dynamicPanel.Children.Add(dynRow1);
+
+        var dynRow2 = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        _dynamicWeatherCacheCheck = new CheckBox { Content = "Önbellek hava durumu uyumlu (ek ağ yok)", IsChecked = true, Margin = new Thickness(0, 0, 12, 4) };
+        _dynamicWeatherCacheCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryTextBrush");
+        _dynamicInteractiveCheck = new CheckBox { Content = "İmleç etkileşimi", IsChecked = true, Margin = new Thickness(0, 0, 12, 4) };
+        _dynamicInteractiveCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryTextBrush");
+        _dynamicReducedMotionCheck = new CheckBox { Content = "Azaltılmış hareket (statik kare)", IsChecked = false, Margin = new Thickness(0, 0, 0, 4) };
+        _dynamicReducedMotionCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryTextBrush");
+        dynRow2.Children.Add(_dynamicWeatherCacheCheck);
+        dynRow2.Children.Add(_dynamicInteractiveCheck);
+        dynRow2.Children.Add(_dynamicReducedMotionCheck);
+        _dynamicPanel.Children.Add(dynRow2);
+
+        _dynamicWeatherStatusText = new TextBlock { FontSize = 10.5, TextWrapping = TextWrapping.Wrap };
+        _dynamicWeatherStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+        _dynamicPanel.Children.Add(_dynamicWeatherStatusText);
+        root.Children.Add(_dynamicPanel);
 
         // Options row
         var opts = new WrapPanel { Margin = new Thickness(0, 2, 0, 6) };
@@ -340,6 +394,25 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
         _btnApply.Content = tr ? "Monitöre Uygula" : "Apply to Monitor";
         _btnRestore.Content = tr ? "Windows Varsayılanına Dön" : "Restore Windows Default";
 
+        _dynamicSceneCombo.ToolTip = tr ? "Dinamik prosedürel sahne" : "Dynamic procedural scene";
+        _dynamicWeatherCityCombo.ToolTip = tr ? "Önbellek hava durumu şehri (ek web servisi kullanmaz)" : "Cached weather city (no extra web service)";
+        _dynamicWeatherCacheCheck.Content = tr ? "Önbellek hava durumu uyumlu (ek ağ yok)" : "Cached weather aware (no extra network)";
+        _dynamicInteractiveCheck.Content = tr ? "İmleç etkileşimi" : "Pointer interactive";
+        _dynamicReducedMotionCheck.Content = tr ? "Azaltılmış hareket (statik kare)" : "Reduced motion (static frame)";
+        _btnDynamicPauseToggle.Content = _previewSurface.IsPaused
+            ? (tr ? "Önizlemeyi Sürdür" : "Resume Preview")
+            : (tr ? "Önizlemeyi Duraklat" : "Pause Preview");
+        string city = _dynamicWeatherCityCombo.SelectedItem as string ?? "İstanbul";
+        var cachedWx = _hub.Weather.GetCached(city);
+        _dynamicWeatherStatusText.Text = cachedWx is not null
+            ? (tr ? $"Yerel önbellek hava durumu aktif: {cachedWx.CityName} · {cachedWx.TemperatureC:F0}°C (kod {cachedWx.WeatherCode})"
+                  : $"Local cached weather active: {cachedWx.CityName} · {cachedWx.TemperatureC:F0}°C (code {cachedWx.WeatherCode})")
+            : (tr ? "Yerel önbellekte hava durumu yok — yalnızca saat bazlı gökyüzü ve prosedürel katman kullanılır."
+                  : "No local weather cache — using time-of-day sky and procedural layer only.");
+
+        AutomationProperties.SetName(_dynamicSceneCombo, (string)_dynamicSceneCombo.ToolTip);
+        AutomationProperties.SetName(_dynamicWeatherCityCombo, (string)_dynamicWeatherCityCombo.ToolTip);
+
         AutomationProperties.SetName(_monitorCombo, tr ? "Hedef monitör" : "Target monitor");
         AutomationProperties.SetName(_kindCombo, tr ? "Duvar kâğıdı türü" : "Wallpaper type");
         AutomationProperties.SetName(_fitCombo, tr ? "Sığdırma modu" : "Fit mode");
@@ -389,7 +462,12 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
             EnableWallpaperSync = _wallpaperSyncCheck.IsChecked == true,
             UserExplicitlyEnabledLive = _explicitOptInCheck.IsChecked == true,
             SlideshowIntervalSeconds = (int)Math.Round(_slideshowSecSlider.Value),
-            SlideshowShuffle = _slideshowShuffleCheck.IsChecked == true
+            SlideshowShuffle = _slideshowShuffleCheck.IsChecked == true,
+            DynamicSceneId = _dynamicSceneCombo.SelectedItem as string ?? "AuroraFlow",
+            DynamicUseWeatherCache = _dynamicWeatherCacheCheck.IsChecked == true,
+            DynamicWeatherCity = _dynamicWeatherCityCombo.SelectedItem as string ?? "İstanbul",
+            DynamicPointerInteractive = _dynamicInteractiveCheck.IsChecked == true,
+            DynamicReducedMotionStatic = _dynamicReducedMotionCheck.IsChecked == true
         };
         if (!string.IsNullOrWhiteSpace(_morningBox.Text)) cfg.TimeOfDayPaths["Morning"] = _morningBox.Text.Trim();
         if (!string.IsNullOrWhiteSpace(_afternoonBox.Text)) cfg.TimeOfDayPaths["Afternoon"] = _afternoonBox.Text.Trim();
@@ -463,13 +541,18 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
         _kindCombo.SelectedItem = cfg.Kind;
         _sourcePathBox.Text = cfg.SourcePath;
         _fitCombo.SelectedItem = cfg.FitMode;
-        _fpsCombo.SelectedItem = cfg.MaxFps is 15 or 30 or 60 ? cfg.MaxFps : 30;
+        _fpsCombo.SelectedItem = cfg.MaxFps is 10 or 15 or 24 or 30 or 60 ? cfg.MaxFps : 24;
         _audioMutedCheck.IsChecked = cfg.AudioMuted;
         _parallaxCheck.IsChecked = cfg.EnableSubtleParallax;
         _wallpaperSyncCheck.IsChecked = cfg.EnableWallpaperSync;
         _explicitOptInCheck.IsChecked = cfg.UserExplicitlyEnabledLive;
         _slideshowSecSlider.Value = Math.Clamp(cfg.SlideshowIntervalSeconds, 5, 300);
         _slideshowShuffleCheck.IsChecked = cfg.SlideshowShuffle;
+        _dynamicSceneCombo.SelectedItem = DynamicWallpaperEngine.AvailableSceneIds.FirstOrDefault(s => s.Equals(cfg.DynamicSceneId, StringComparison.OrdinalIgnoreCase)) ?? "AuroraFlow";
+        _dynamicWeatherCacheCheck.IsChecked = cfg.DynamicUseWeatherCache;
+        _dynamicWeatherCityCombo.SelectedItem = string.IsNullOrWhiteSpace(cfg.DynamicWeatherCity) ? "İstanbul" : cfg.DynamicWeatherCity;
+        _dynamicInteractiveCheck.IsChecked = cfg.DynamicPointerInteractive;
+        _dynamicReducedMotionCheck.IsChecked = cfg.DynamicReducedMotionStatic;
         _morningBox.Text = cfg.TimeOfDayPaths.GetValueOrDefault("Morning") ?? string.Empty;
         _afternoonBox.Text = cfg.TimeOfDayPaths.GetValueOrDefault("Afternoon") ?? string.Empty;
         _eveningBox.Text = cfg.TimeOfDayPaths.GetValueOrDefault("Evening") ?? string.Empty;
@@ -480,7 +563,11 @@ public sealed class WallpaperStudioView : UserControl, IDisposable
     private void UpdateKindVisibility()
     {
         bool tod = _kindCombo.SelectedItem is WallpaperKind.TimeOfDay;
+        bool dyn = _kindCombo.SelectedItem is WallpaperKind.DynamicProcedural;
         _timeOfDayPanel.Visibility = tod ? Visibility.Visible : Visibility.Collapsed;
+        _dynamicPanel.Visibility = dyn ? Visibility.Visible : Visibility.Collapsed;
+        _sourcePathBox.Visibility = dyn ? Visibility.Collapsed : Visibility.Visible;
+        ApplyLocalizedTexts();
     }
 
     private void OnPauseChanged(bool paused)

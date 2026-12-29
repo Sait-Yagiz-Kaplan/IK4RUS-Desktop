@@ -280,6 +280,16 @@
                                         Margin="4,0,0,0"
                                         Visibility="Collapsed"
                                         Click="CoreReplaySaveBtn_Click" />
+                                <Button x:Name="CoreAmbientStopBtn"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="■"
+                                        FontSize="8.5"
+                                        Foreground="{DynamicResource AccentBrush}"
+                                        Padding="4,0"
+                                        Height="16"
+                                        Margin="4,0,0,0"
+                                        Visibility="Collapsed"
+                                        Click="CoreAmbientStopBtn_Click" />
                             </StackPanel>
                         </Border>
 
@@ -881,15 +891,21 @@
                                                    VerticalAlignment="Center" />
                     </Grid>
 
-                    <!-- 7. NOTIFICATION / TRACK-CHANGE LAYER (220-380 x 42) -->
-                    <Grid x:Name="NotificationLayer" Margin="12,0,14,0" Visibility="Collapsed" Opacity="0">
+                    <!-- 7. NOTIFICATION / TRACK-CHANGE LAYER (220-430 x 42-52): Icon/Art + Message + Optional Action/Dismiss + Progress -->
+                    <Grid x:Name="NotificationLayer" Margin="12,0,10,0" Visibility="Collapsed" Opacity="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <!-- Operation Check Icon Badge -->
                         <Border x:Name="NotificationCheckBadge"
+                                Grid.Row="0"
                                 Grid.Column="0"
                                 Width="22" Height="22"
                                 CornerRadius="11"
@@ -909,6 +925,7 @@
 
                         <!-- Track-Change Mini Album Cover Badge (shown only for track-change notifications) -->
                         <Border x:Name="NotificationArtBadge"
+                                Grid.Row="0"
                                 Grid.Column="0"
                                 Width="26" Height="26"
                                 CornerRadius="7"
@@ -933,7 +950,7 @@
                             </Grid>
                         </Border>
 
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
                             <TextBlock x:Name="NotificationText"
                                        Text="Ayarlar kaydedildi"
                                        FontFamily="{DynamicResource FontPrimary}"
@@ -949,6 +966,47 @@
                                        TextTrimming="CharacterEllipsis"
                                        Visibility="Collapsed" />
                         </StackPanel>
+
+                        <!-- Dynamic Core 3.0 Interactive Notification Action + Dismiss -->
+                        <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NotificationActionButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="Aç"
+                                    FontSize="10.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource AccentBrush}"
+                                    Background="{DynamicResource AccentWashBrush}"
+                                    Padding="8,2"
+                                    Height="22"
+                                    Margin="0,0,4,0"
+                                    Visibility="Collapsed"
+                                    Click="NotificationActionButton_Click" />
+                            <Button x:Name="NotificationDismissButton"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="×"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryBrush}"
+                                    Width="20" Height="20"
+                                    Padding="0"
+                                    Visibility="Collapsed"
+                                    Click="NotificationDismissButton_Click" />
+                        </StackPanel>
+
+                        <!-- Optional Notification Progress Strip -->
+                        <Grid x:Name="NotificationProgressTrack"
+                              Grid.Row="1"
+                              Grid.Column="0"
+                              Grid.ColumnSpan="3"
+                              Height="2.5"
+                              Margin="0,0,0,3"
+                              Visibility="Collapsed">
+                            <Border CornerRadius="1.2" Background="{DynamicResource ProgressTrackBrush}" />
+                            <Border x:Name="NotificationProgressFill"
+                                    CornerRadius="1.2"
+                                    Width="0"
+                                    HorizontalAlignment="Left"
+                                    Background="{DynamicResource ProgressBrush}" />
+                        </Grid>
                     </Grid>
 
                     <!-- 8. CONTROL CENTER ANCHOR LAYER (232 x 36): Active anchor capsule above Control Center drawer -->
@@ -982,9 +1040,10 @@
                         </Viewbox>
                     </Grid>
 
-                    <!-- 9. EXPANDED LAYER (444 x 242): Large Clock, Date, Quick Controls, Favorites -->
+                    <!-- 9. EXPANDED LAYER (444 x 242-278): Large Clock, Date, Quick Controls, Extensible Chips, Favorites -->
                     <Grid x:Name="ExpandedLayer" Margin="20,16,20,16" Visibility="Collapsed" Opacity="0">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -1141,7 +1200,13 @@
                             </Button>
                         </Grid>
 
-                        <Grid Grid.Row="2">
+                        <!-- Dynamic Core 3.0 Extensible Interaction Control Chips -->
+                        <WrapPanel x:Name="ExpandedQuickControlsHost"
+                                   Grid.Row="2"
+                                   Margin="0,0,0,10"
+                                   Visibility="Collapsed" />
+
+                        <Grid Grid.Row="3">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />

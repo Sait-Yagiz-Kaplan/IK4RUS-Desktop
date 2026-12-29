@@ -1,7 +1,12 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using IK4RUS.Desktop.Core;
+using IK4RUS.Desktop.Core.Ambient;
 using IK4RUS.Desktop.Core.Corners;
+using IK4RUS.Desktop.Core.Focus;
+using IK4RUS.Desktop.Core.Gaming;
 using IK4RUS.Desktop.Core.Gestures;
 using IK4RUS.Desktop.Core.Hotkeys;
 using IK4RUS.Desktop.Core.Input;
@@ -10,17 +15,20 @@ using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Services;
 using IK4RUS.Desktop.Core.Spaces;
 using IK4RUS.Desktop.Core.Spotlight;
+using IK4RUS.Desktop.Core.Wallpaper;
 using IK4RUS.Desktop.Core.Windows;
 using IK4RUS.Desktop.Core.Workspaces;
 using IK4RUS.Desktop.DesignSystem.Themes;
 using IK4RUS.Desktop.Launcher;
 using IK4RUS.Desktop.Localization;
 using IK4RUS.Desktop.Settings;
+using IK4RUS.Desktop.Shell.DynamicCore;
 using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.SettingsUi;
 using IK4RUS.Desktop.Shell.Spaces;
 using IK4RUS.Desktop.Shell.Spotlight;
 using IK4RUS.Desktop.Shell.Switcher;
+using IK4RUS.Desktop.Shell.Wallpaper;
 
 namespace IK4RUS.Desktop.Tests;
 
@@ -1300,6 +1308,738 @@ internal static class V3Tests
         finally
         {
             LocalizationService.Instance.Language = "tr";
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0-DEV.3 VERIFICATION SUITE (Features #5, #10, #4, #6, #2, #13) ====================
+
+    private sealed class DelayedWindowSpawningBackend : IWindowLayoutBackend
+    {
+        public List<LayoutWindowEntry> LiveWindows { get; } = [];
+        public Dictionary<int, List<LayoutWindowEntry>> SpawnOnCaptureCall { get; } = new();
+        public List<(LayoutWindowIdentity Id, LayoutArea Normal, TrackedWindowState State)> AppliedPlacements { get; } = [];
+        public int CaptureCalls { get; private set; }
+
+        public IReadOnlyList<LayoutWindowEntry> CaptureLiveWindows(IReadOnlyList<LayoutMonitorInfo> monitors)
+        {
+            CaptureCalls++;
+            if (SpawnOnCaptureCall.TryGetValue(CaptureCalls, out var spawned))
+            {
+                LiveWindows.AddRange(spawned);
+                SpawnOnCaptureCall.Remove(CaptureCalls);
+            }
+            return LiveWindows.ToList();
+        }
+
+        public bool ApplyWindowPlacement(
+            LayoutWindowIdentity identity,
+            LayoutArea targetNormalBounds,
+            TrackedWindowState targetState,
+            out string? failureReason)
+        {
+            failureReason = null;
+            AppliedPlacements.Add((identity, targetNormalBounds, targetState));
+            int idx = LiveWindows.FindIndex(w => w.Id.Handle == identity.Handle);
+            if (idx >= 0)
+            {
+                var cur = LiveWindows[idx];
+                LiveWindows[idx] = cur with { Bounds = targetNormalBounds, RestorableBounds = targetNormalBounds, WindowState = targetState };
+            }
+            return true;
+        }
+    }
+
+    private sealed class SyntheticAmbientFrameSampler : IAmbientFrameSampler
+    {
+        public AmbientFrameSample NextSample { get; set; } = new(false, false, null, 0, 0, "Unconfigured");
+        public int SampleCallCount { get; private set; }
+        public int ReleaseCallCount { get; private set; }
+
+        public static byte[] CreateSolidBgra(int w, int h, byte r, byte g, byte b)
+        {
+            var buf = new byte[w * h * 4];
+            for (int i = 0; i < buf.Length; i += 4)
+            {
+                buf[i] = b;
+                buf[i + 1] = g;
+                buf[i + 2] = r;
+                buf[i + 3] = 255;
+            }
+            return buf;
+        }
+
+        public AmbientFrameSample SampleDownsampledFrame(MonitorInfoModel monitor, int targetWidth, int targetHeight)
+        {
+            SampleCallCount++;
+            return NextSample;
+        }
+
+        public void ReleaseResources() => ReleaseCallCount++;
+        public void Dispose() => ReleaseResources();
+    }
+
+    // ==================== V3.0.10: Workspace Memory Full Session Restore, One-Time Per-App Consent, Retries & Layout ====================
+
+    public static void TestV3010WorkspaceMemorySessionRestoreConsentRetriesAndLayoutPlacement()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_wm_sess_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var primary = new LayoutMonitorInfo(@"\\.\DISPLAY1", 1, true, new LayoutArea(0, 0, 1920, 1040), 96, 96);
+            var side = new LayoutMonitorInfo(@"\\.\DISPLAY2", 2, false, new LayoutArea(1920, 0, 1920, 1040), 144, 144);
+            var monitors = new[] { primary, side };
+
+            var startup = new InMemoryWorkspaceStartupAdapter();
+            var launcher = new MockWorkspaceMemoryLauncher();
+            var svc = new WorkspaceMemoryService(tempDir, startup, launcher, enabled: true);
+
+            // Capture snapshot with 4 entries: 2 safe apps, 1 safe app to decline per-app, 1 unsafe shell
+            var capWinA = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(1001, 2001, "Chrome_WidgetWin_1", @"C:\Program Files\Code\Code.exe"),
+                "Project — VS Code", primary, new LayoutArea(40, 40, 960, 900));
+            var capWinB = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(1002, 2002, "Notepad", @"C:\Windows\System32\notepad.exe"),
+                "Design Notes", side, new LayoutArea(1980, 60, 800, 720), windowState: TrackedWindowState.Maximized);
+            var capWinC = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(1003, 2003, "CabinetWClass", @"C:\Users\Public\Documents"),
+                "Documents", primary, new LayoutArea(1020, 40, 700, 600));
+            var capWinUnsafe = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(1004, 2004, "ConsoleWindowClass", @"C:\Windows\System32\powershell.exe"),
+                "PowerShell", primary, new LayoutArea(100, 100, 640, 480));
+
+            var snap = svc.CaptureSnapshot("Workstation Dev", [capWinA, capWinB, capWinC, capWinUnsafe]);
+            Assert(snap is not null && snap.Entries.Count == 4, "Snapshot should capture 4 entries");
+            Assert(!snap!.Entries[3].EnabledForRestore, "Unsafe shell entry must be disabled by default on capture");
+
+            // Verify zero HWNDs/PIDs persisted on disk and full restart-safe reload
+            string diskJson = File.ReadAllText(Path.Combine(tempDir, "workspace_memory.json"));
+            Assert(!diskJson.Contains("1001", StringComparison.Ordinal) && !diskJson.Contains("2001", StringComparison.Ordinal),
+                "Workspace Memory persistence must NEVER store transient HWNDs or PIDs");
+
+            var reloaded = new WorkspaceMemoryService(tempDir, startup, launcher, enabled: true);
+            var snapReloaded = reloaded.GetLatestSnapshot();
+            Assert(snapReloaded is not null && snapReloaded.Entries.Count == 4, "Reloaded snapshot must preserve all entries");
+
+            var entryA = snapReloaded!.Entries[0];
+            var entryB = snapReloaded.Entries[1];
+            var entryC = snapReloaded.Entries[2];
+            var entryUnsafe = snapReloaded.Entries[3];
+            entryUnsafe.EnabledForRestore = true; // Simulate tampered enable — safety validator MUST still block it!
+
+            var backend = new DelayedWindowSpawningBackend();
+            // Pre-existing reused app A (at shifted bounds so layout restore must move it back!) + unrelated window that MUST NOT be touched
+            var liveA = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(5001, 8001, "Chrome_WidgetWin_1", @"C:\Program Files\Code\Code.exe"),
+                "Project — VS Code", primary, new LayoutArea(500, 300, 700, 500));
+            var unrelated = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(5999, 8999, "CalcFrame", @"C:\Apps\Calculator.exe"),
+                "Calculator", primary, new LayoutArea(20, 20, 400, 500));
+            backend.LiveWindows.Add(liveA);
+            backend.LiveWindows.Add(unrelated);
+
+            // Launched app B's new window will appear on capture attempt #4 (initial capture #1 + retry attempts #2,#3,#4)
+            var spawnedB = LayoutWindowEntry.Create(
+                new LayoutWindowIdentity(6002, 9002, "Notepad", @"C:\Windows\System32\notepad.exe"),
+                "Design Notes", primary, new LayoutArea(100, 100, 500, 400));
+            backend.SpawnOnCaptureCall[4] = [spawnedB];
+
+            // 1. Missing consent token -> refused, zero launches
+            DateTime t0 = new(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
+            var noConsent = reloaded.ExecuteRestoreSessionAsync(
+                snapReloaded.Id, null, backend, () => monitors,
+                new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 5, RetryDelayMs: 0),
+                utcNow: t0).GetAwaiter().GetResult();
+            Assert(!noConsent.Executed && noConsent.Reason == "OneTimeConsentRequired" && launcher.LaunchedApps.Count == 0,
+                "Restore session MUST refuse without one-time consent token");
+
+            // 2. Expired token -> refused, zero launches
+            var expiredToken = reloaded.CreateRestoreConsentToken(snapReloaded.Id, [entryA.Id, entryB.Id], TimeSpan.FromSeconds(5), utcNow: t0);
+            var expiredRes = reloaded.ExecuteRestoreSessionAsync(
+                snapReloaded.Id, expiredToken, backend, () => monitors,
+                new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 5, RetryDelayMs: 0),
+                utcNow: t0.AddSeconds(30)).GetAwaiter().GetResult();
+            Assert(!expiredRes.Executed && expiredRes.Reason == "ConsentExpired" && launcher.LaunchedApps.Count == 0,
+                "Expired one-time consent token must be rejected");
+
+            // 3. Valid per-app consent token: approve A, B, and unsafe D; explicitly DECLINE C!
+            var validToken = reloaded.CreateRestoreConsentToken(
+                snapReloaded.Id,
+                approvedEntryIds: [entryA.Id, entryB.Id, entryUnsafe.Id],
+                ttl: TimeSpan.FromMinutes(3),
+                utcNow: t0);
+            Assert(validToken is not null && !validToken.IsConsumed, "Valid consent token must be minted");
+
+            int delayCalls = 0;
+            var res = reloaded.ExecuteRestoreSessionAsync(
+                snapReloaded.Id,
+                validToken,
+                backend,
+                () => monitors,
+                new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 5, RetryDelayMs: 10, RestoreWindowLayout: true),
+                delayAsync: (_, _) => { delayCalls++; return Task.CompletedTask; },
+                utcNow: t0.AddSeconds(1)).GetAwaiter().GetResult();
+
+            Assert(res.Executed && res.Reason == "Completed", $"Session restore failed: {res.Reason}");
+            Assert(res.ReusedCount == 1, $"Expected 1 reused window (Code.exe), got {res.ReusedCount}");
+            Assert(res.LaunchedCount == 1 && launcher.LaunchedApps.SequenceEqual([@"C:\Windows\System32\notepad.exe"]),
+                "Only safe approved missing app (notepad.exe) must be launched");
+            Assert(res.DeclinedCount == 1 && launcher.OpenedFolders.Count == 0, "Declined folder C must not be launched");
+            Assert(res.BlockedCount == 1, "Unsafe powershell.exe must be blocked by safety validator even if approved");
+            Assert(res.PlacedCount == 2, $"Both reused app A and newly spawned app B must be placed, got {res.PlacedCount}");
+            Assert(res.TotalRetryAttempts == 3 && delayCalls == 2, $"Expected 3 retry attempts (2 delays), got {res.TotalRetryAttempts}/{delayCalls}");
+            Assert(backend.AppliedPlacements.All(p => p.Id.Handle != unrelated.Id.Handle),
+                "Unrelated pre-existing window must NEVER be touched");
+            Assert(backend.AppliedPlacements.Any(p => p.Id.Handle == spawnedB.Id.Handle && p.State == TrackedWindowState.Maximized),
+                "Newly launched window B must restore its Maximized state on side monitor");
+
+            // 4. Replay exact same consumed token -> strictly rejected!
+            var replay = reloaded.ExecuteRestoreSessionAsync(
+                snapReloaded.Id, validToken, backend, () => monitors,
+                new WorkspaceRestoreSessionOptions(MaxRetryAttempts: 2, RetryDelayMs: 0),
+                utcNow: t0.AddSeconds(2)).GetAwaiter().GetResult();
+            Assert(!replay.Executed && (replay.Reason is "ConsentAlreadyConsumed" or "OneTimeConsentRequired"),
+                $"Consumed one-time consent token must NEVER be replayable (got {replay.Reason})");
+            Assert(launcher.LaunchedApps.Count == 1, "Replay attempt must trigger zero launches");
+            Assert(startup.SetCallCount == 0 && !startup.IsRegistered, "Host startup must remain untouched");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.11: Desktop Spaces Isolation, Bindings, Transactional Rollback & Lock Safety ====================
+
+    public static void TestV3011DesktopSpacesIsolationBindingsTransactionalRollbackAndReload()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_spaces_v2_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var spaces = new DesktopSpacesService(tempDir, enabled: true);
+            var widgetLayouts = new WidgetLayoutService(tempDir);
+
+            // Lock re-entrancy check: subscriber calling GetSpaces() during CreateSpace & DuplicateSpace must never deadlock
+            int spacesChangedCount = 0;
+            spaces.SpacesChanged += () =>
+            {
+                spacesChangedCount++;
+                _ = spaces.GetSpaces();
+            };
+
+            var studioSpace = spaces.CreateSpace(
+                "Studio",
+                themeId: "amethyst",
+                widgetLayoutId: "space-studio-widgets",
+                workspaceId: "ws-studio",
+                windowLayoutId: "dl-studio",
+                accentHex: "#B68CFF",
+                wallpaperPresetId: "wp-aurora");
+            var dupSpace = spaces.DuplicateSpace(studioSpace.Id, "Studio Alt");
+            Assert(dupSpace is not null && spacesChangedCount >= 2, "CreateSpace & DuplicateSpace must fire events cleanly outside lock");
+
+            // Verify persistence across reload
+            var reloaded = new DesktopSpacesService(tempDir, enabled: true);
+            var loadedStudio = reloaded.GetSpace(studioSpace.Id);
+            Assert(loadedStudio is not null && loadedStudio.WorkspaceId == "ws-studio" && loadedStudio.WallpaperPresetId == "wp-aurora",
+                "Space WorkspaceId & WallpaperPresetId must persist cleanly across reload");
+
+            // Verify isolated widget layout coordination + full switch + explicit rollback
+            string activeTheme = "pistachio";
+            string activeWorkspace = "ws-main";
+            string activeWallpaper = "wp-native";
+            int windowUndoCalls = 0;
+
+            var sw1 = reloaded.SwitchToSpace(
+                studioSpace.Id,
+                restoreWindowLayout: true,
+                applyTheme: t => activeTheme = t,
+                ensureWidgetLayout: lid =>
+                {
+                    if (!widgetLayouts.GetAllLayouts().Any(l => l.LayoutId.Equals(lid, StringComparison.OrdinalIgnoreCase)))
+                        widgetLayouts.SaveLayout(new DesktopLayoutDocument { LayoutId = lid, Name = lid });
+                },
+                applyWidgetLayout: lid => widgetLayouts.SwitchLayout(lid),
+                applyWorkspace: ws => activeWorkspace = ws,
+                applyWallpaperPreset: wp => activeWallpaper = wp,
+                applyWindowLayout: _ => new LayoutApplyResult("dl-studio", true, 2, 2, 0, 0, 0, 0, 0, 1, []));
+
+            Assert(sw1.Success && sw1.ThemeApplied && sw1.WidgetLayoutApplied && sw1.WorkspaceApplied && sw1.WallpaperPresetApplied && sw1.WindowLayoutAppliedCount == 2,
+                "Full Desktop Space switch must coordinate theme, isolated widget layout, workspace, wallpaper preset & window layout");
+            Assert(activeTheme == "amethyst" && activeWorkspace == "ws-studio" && activeWallpaper == "wp-aurora",
+                "Target Space bindings were not applied");
+            Assert(widgetLayouts.ActiveLayout.LayoutId == "space-studio-widgets", "Isolated widget layout should be active");
+            Assert(reloaded.CanRollbackLastSwitch, "Rollback snapshot must be captured after switch");
+
+            // Explicit RollbackLastSwitch restores prior space + theme + widget layout + calls window layout undo
+            var rb = reloaded.RollbackLastSwitch(
+                applyTheme: t => activeTheme = t,
+                applyWidgetLayout: lid => widgetLayouts.SwitchLayout(lid),
+                applyWorkspace: ws => activeWorkspace = ws,
+                applyWallpaperPreset: wp => activeWallpaper = wp,
+                undoWindowLayout: () => { windowUndoCalls++; return new LayoutApplyResult("undo", true, 2, 2, 0, 0, 0, 0, 0, 0, []); });
+
+            Assert(rb.Success && rb.RolledBack && rb.ActiveSpaceId == "main" && activeTheme == "pistachio" &&
+                   widgetLayouts.ActiveLayout.LayoutId == "default" && windowUndoCalls == 1,
+                "Explicit RollbackLastSwitch must revert space, theme, widget layout & window layout cleanly");
+
+            // Transactional rollbackOnFailure: mid-switch exception rolls back earlier applied theme & keeps activeSpaceId unchanged!
+            var failedSwitch = reloaded.SwitchToSpace(
+                studioSpace.Id,
+                restoreWindowLayout: false,
+                applyTheme: t => activeTheme = t,
+                applyWidgetLayout: _ => throw new InvalidOperationException("SimulatedWidgetLayoutFailure"),
+                rollbackOnFailure: true);
+
+            Assert(!failedSwitch.Success && failedSwitch.RolledBack && reloaded.ActiveSpaceId == "main" && activeTheme == "pistachio",
+                "Transactional rollbackOnFailure must revert already-applied theme and active space when a later binding throws");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.12: Gaming Mode Classification, Reversible Effects & Shared Service Suspension ====================
+
+    public static void TestV3012GamingModeClassificationReversibleEffectsAndSharedSuspension()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_gaming_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var perf = new PerformanceService();
+            perf.SetMode(PerformanceMode.Smooth);
+            using var notif = new NotificationService();
+            notif.FocusFilterActive = false;
+            using var wpSvc = new WallpaperService(tempDir, perf);
+
+            var monPrimary = new MonitorInfoModel(IntPtr.Zero, 1, @"\\.\DISPLAY1", "Primary", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+
+            // Shared Pointer Coordinator with 1 active consumer -> hook starts installed
+            var hookSrc = new SyntheticPointerInputSource();
+            var env = new SyntheticPointerEnvironment();
+            env.Monitors.Add(monPrimary);
+            using var qw = new QuickWheelService(tempDir, enabled: true);
+            using var mg = new MouseGestureService(tempDir, enabled: false);
+            using var sc = new SmartCornersService(tempDir, enabled: false);
+            using var sp = new SpotlightCursorService(tempDir, enabled: false);
+            using var coord = new SharedPointerCoordinator(hookSrc, env, qw, mg, sc, sp);
+            Assert(coord.IsHookActive, "Pointer hook should be active before Gaming Mode");
+
+            // Ambient Lighting active before Gaming Mode -> must pause during Gaming Mode and resume after!
+            var ambSampler = new SyntheticAmbientFrameSampler
+            {
+                NextSample = new AmbientFrameSample(true, false, SyntheticAmbientFrameSampler.CreateSolidBgra(32, 18, 80, 140, 220), 32, 18, "OK")
+            };
+            using var ambient = new AmbientLightingService(tempDir, () => [monPrimary], ambSampler, perf, enabled: true);
+            ambient.StartCaptureSession(monPrimary.DeviceName, explicitUserConsent: true);
+            Assert(ambient.IsCaptureSessionActive, "Ambient Lighting should be active before Gaming Mode");
+
+            using var gaming = new GamingModeService(tempDir, perf, notif, enabled: false);
+            gaming.StateChanged += st => coord.SetGamingSuspended(st.PointerHooksSuspended);
+
+            // 1. Strictly OFF by default: evaluating a fullscreen D3D game does NOTHING
+            DateTime t0 = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
+            var offRes = gaming.EvaluateForeground(new GamingForegroundSnapshot("cs2", "SDL_app", true, true, false), t0);
+            Assert(!offRes.IsGamingActive && !perf.CurrentPolicy.IsGamingSuppressionActive && coord.IsHookActive,
+                "Disabled GamingMode must never activate or mutate services");
+
+            // 2. Enable Gaming Mode & verify excluded non-game fullscreen apps (Chrome, VLC, Explorer) are IGNORED
+            gaming.SetEnabled(true);
+            var chromeFs = gaming.EvaluateForeground(new GamingForegroundSnapshot("chrome", "Chrome_WidgetWin_1", false, true, false), t0);
+            Assert(!chromeFs.IsGamingActive && chromeFs.Reason == GamingClassificationReason.ExcludedNonGameFullscreen,
+                "Excluded fullscreen browser must not trigger Gaming Mode");
+            var desktopShell = gaming.EvaluateForeground(new GamingForegroundSnapshot("explorer", "Progman", false, true, false), t0);
+            Assert(!desktopShell.IsGamingActive && desktopShell.Reason == GamingClassificationReason.ShellDesktopIgnored,
+                "Desktop shell Progman must not trigger Gaming Mode");
+
+            // 3. Real allowlisted game triggers even in windowed mode & suspends shared visibility-aware services!
+            Assert(gaming.AddAllowedGame("eldenring.exe"), "Adding allowlisted game failed");
+            var gameStart = gaming.EvaluateForeground(new GamingForegroundSnapshot("eldenring", "ELDEN RING", false, false, false), t0.AddSeconds(1));
+            Assert(gameStart.IsGamingActive && gameStart.Reason == GamingClassificationReason.AllowlistedProcess,
+                "Allowlisted game must activate Gaming Mode");
+            Assert(perf.CurrentPolicy.Mode == PerformanceMode.Eco &&
+                   perf.CurrentPolicy.ShouldPauseVisualizer &&
+                   perf.CurrentPolicy.ShouldPauseWallpaper &&
+                   perf.CurrentPolicy.ShouldPauseAmbientLighting,
+                "Gaming Mode must switch PerformanceService to Eco and pause visualizer/wallpaper/ambient");
+            Assert(notif.FocusFilterActive, "Gaming Mode must enable quiet notification filter");
+            Assert(!coord.IsHookActive && coord.IsGamingSuspended, "Gaming Mode must suspend/unhook SharedPointerCoordinator");
+            Assert(wpSvc.IsLivePlaybackPaused, "WallpaperService must pause during Gaming Mode");
+            Assert(ambient.CurrentStatus == AmbientLightingStatus.PausedGaming && ambSampler.ReleaseCallCount >= 1,
+                "AmbientLightingService must pause and release transient resources during Gaming Mode");
+
+            // 4. Brief Alt+Tab within ExitGraceMs holds Gaming Mode (anti-flap)
+            var altTab = gaming.EvaluateForeground(new GamingForegroundSnapshot("notepad", "Notepad", false, false, false), t0.AddSeconds(2));
+            Assert(altTab.IsGamingActive && altTab.Reason == GamingClassificationReason.GracePeriodHold,
+                "Brief Alt+Tab within exit grace period must hold Gaming Mode");
+
+            // 5. After ExitGraceMs expires -> exits Gaming Mode and REVERSIBLY restores exact prior state!
+            var exited = gaming.EvaluateForeground(new GamingForegroundSnapshot("notepad", "Notepad", false, false, false), t0.AddSeconds(6));
+            Assert(!exited.IsGamingActive && perf.CurrentPolicy.Mode == PerformanceMode.Smooth && !perf.CurrentPolicy.IsGamingSuppressionActive,
+                "Exiting Gaming Mode must restore exact prior PerformanceMode.Smooth");
+            Assert(!notif.FocusFilterActive, "Exiting Gaming Mode must restore prior NotificationService.FocusFilterActive");
+            Assert(coord.IsHookActive && !coord.IsGamingSuspended, "Exiting Gaming Mode must restore SharedPointerCoordinator hook");
+            Assert(!wpSvc.IsLivePlaybackPaused, "Exiting Gaming Mode must resume WallpaperService");
+            Assert(ambient.CurrentStatus == AmbientLightingStatus.Active, "Exiting Gaming Mode must resume AmbientLightingService");
+
+            // 6. Manual override & ManualOnly mode check
+            var cfg = gaming.GetConfig();
+            cfg.DetectionMode = GamingDetectionMode.ManualOnly;
+            gaming.UpdateConfig(cfg);
+            Assert(!gaming.EvaluateForeground(new GamingForegroundSnapshot("eldenring", "ELDEN RING", true, true, false), t0.AddSeconds(10)).IsGamingActive,
+                "ManualOnly mode must ignore automatic foreground games");
+            Assert(gaming.ActivateManual(t0.AddSeconds(11)).IsGamingActive && !coord.IsHookActive,
+                "Manual Gaming Mode activation must work in ManualOnly mode");
+            Assert(!gaming.DeactivateManual().IsGamingActive && coord.IsHookActive,
+                "Manual Gaming Mode deactivation must cleanly restore pointer hooks and state");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.13: Dynamic Core 3.0 Interruptible Transitions, Rich Notifications & Quick Controls ====================
+
+    public static void TestV3013DynamicCore3InterruptibleTransitionsRichNotificationsAndQuickControls(Action ensureWpf)
+    {
+        ensureWpf();
+        var monSvc = new MonitorService();
+        var guard = new ForegroundFocusGuard();
+        var win = new DynamicCoreWindow(monSvc, guard);
+        try
+        {
+            var mon = monSvc.GetPrimaryMonitor();
+            win.MoveToMonitor(mon);
+
+            // 1. Extensible Quick Interaction Controls registration, safety check & invocation
+            string? invokedQuickUri = null;
+            win.QuickControlInvoked += uri => invokedQuickUri = uri;
+
+            Assert(!win.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+            {
+                Id = "bad", LabelTr = "Bad", LabelEn = "Bad", ActionUri = "cmd.exe /c calc"
+            }), "Unsafe non-ik4rus:// quick control URI must be rejected");
+
+            Assert(win.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+            {
+                Id = "gaming", LabelTr = "Oyun Modu", LabelEn = "Gaming Mode", ActionUri = "ik4rus://gaming/toggle", IsActive = true, Order = 1
+            }), "Valid quick control should register");
+            Assert(win.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+            {
+                Id = "spaces", LabelTr = "Alanlar", LabelEn = "Spaces", ActionUri = "ik4rus://settings/workspaces", Order = 2
+            }), "Second quick control should register");
+            Assert(win.QuickControlCount == 2, "Expected 2 registered quick controls");
+            Assert(win.InvokeQuickControl("gaming") && invokedQuickUri == "ik4rus://gaming/toggle",
+                "Invoking quick control must emit safe ActionUri");
+
+            // 2. Rapid interruptible state transitions (A -> B -> C -> D -> A) without stuck/leaked hit-testable layers
+            win.TransitionTo(DynamicCoreState.Hover, immediate: false);
+            int gen1 = win.ActiveMorphGeneration;
+            win.TransitionTo(DynamicCoreState.Expanded, immediate: false);
+            win.ShowRichNotification(new CoreNotificationItem(
+                "Workspace Ready", CoreNotificationKind.WorkspaceActivated, CoreNotificationPriority.Normal, 2400,
+                Subtitle: "2 windows restored", ActionLabel: "Undo", ActionUri: "ik4rus://layout/undo", ProgressRatio: 0.75));
+            win.UpdateVolumeDisplay(72, isMuted: false, showTransientOsd: true);
+            win.TransitionTo(DynamicCoreState.Idle, immediate: false);
+            Assert(win.ActiveMorphGeneration > gen1 && win.InterruptedTransitionCount >= 2,
+                $"Expected interruptible transition tracking (gen={win.ActiveMorphGeneration}, interrupted={win.InterruptedTransitionCount})");
+
+            // 3. Rich interactive notification action + non-lossy priority preemption + hover-to-pause
+            string? invokedNotifUri = null;
+            win.NotificationActionRequested += uri => invokedNotifUri = uri;
+
+            var normalNotif = new CoreNotificationItem(
+                "Layout Saved", CoreNotificationKind.General, CoreNotificationPriority.Normal, 2600,
+                Subtitle: "Slot 1", ActionLabel: "Undo", ActionUri: "ik4rus://layout/undo", ProgressRatio: 0.5);
+            Assert(normalNotif.HasSafeAction, "Valid ik4rus:// notification action must be allowed");
+            Assert(!new CoreNotificationItem("Bad", ActionLabel: "Run", ActionUri: "powershell.exe").HasSafeAction,
+                "Unsafe shell notification action must be rejected");
+
+            win.ShowRichNotification(normalNotif);
+            Assert(win.CurrentState == DynamicCoreState.Notification && win.HasVisibleNotificationAction,
+                "Rich notification must enter Notification state with visible action button");
+
+            // Hover-to-pause blocks transient timeout while pointer is over notification
+            win.StateMachine.OnPointerEnter();
+            Assert(win.StateMachine.IsNotificationAutoDismissPaused, "Hovering notification must pause auto-dismiss");
+            Assert(!win.StateMachine.OnTransientTimerElapsed(win.StateMachine.TransientTimerGeneration),
+                "Paused notification must not auto-dismiss on timer tick");
+            win.StateMachine.OnPointerLeave();
+            Assert(!win.StateMachine.IsNotificationAutoDismissPaused, "Pointer leave must resume auto-dismiss");
+
+            // Critical preemption re-queues normalNotif so nothing is silently dropped
+            win.ShowRichNotification(new CoreNotificationItem(
+                "Protected Content Skipped", CoreNotificationKind.ThemeChanged, CoreNotificationPriority.Critical, 3000,
+                ActionLabel: "Stop", ActionUri: "ik4rus://ambient/stop"));
+            Assert(win.QueuedNotificationCount == 1, "Preempted normal notification must be re-queued non-lossily");
+
+            // Triggering active notification action invokes safe URI and advances to restored normal notification!
+            Assert(win.TriggerActiveNotificationAction() && invokedNotifUri == "ik4rus://ambient/stop",
+                "Triggering notification action must emit safe URI");
+            Assert(win.CurrentState == DynamicCoreState.Notification && win.QueuedNotificationCount == 0,
+                "Dismissing preempting notification must display re-queued normal notification");
+
+            // 4. Controlled offscreen RenderTargetBitmap render in Dark (Pistachio) & Light (Porcelain) themes
+            foreach (string themeId in new[] { "pistachio", "porcelain" })
+            {
+                ThemeManager.Instance.SelectTheme(themeId, persist: false, transitionMs: 0);
+                win.PrepareForCapture(DynamicCoreState.Expanded, new DateTime(2026, 12, 29, 14, 30, 0), mon, "Alt+Spc");
+                win.UpdateAmbientLightingContext(true, "DISPLAY1", immediate: true);
+                win.Measure(new Size(520, 340));
+                win.Arrange(new Rect(0, 0, 520, 340));
+                win.UpdateLayout();
+
+                var rtb = new RenderTargetBitmap(520, 340, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(win);
+                byte[] px = new byte[520 * 340 * 4];
+                rtb.CopyPixels(px, 520 * 4, 0);
+                bool hasNonZero = px.Any(b => b != 0);
+                Assert(hasNonZero, $"DynamicCoreWindow offscreen render produced blank frame in {themeId}");
+            }
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
+    // ==================== V3.0.14: Dynamic Wallpaper Procedural Layer, Time/Weather Cache, Render, Pause & Reduced Motion ====================
+
+    public static void TestV3014DynamicWallpaperProceduralTimeWeatherRenderBoundsPauseAndReducedMotion(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dynwp_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var perf = new PerformanceService();
+            using var wpSvc = new WallpaperService(tempDir, perf);
+            using var ctrl = new WallpaperStudioController(wpSvc, perf, tempDir);
+            using var weather = new WeatherService(tempDir) { NetworkEnabled = false }; // Strictly ZERO network!
+
+            // 1. Strict opt-in OFF gate: applying DynamicProcedural without UserExplicitlyEnabledLive MUST be rejected
+            var blockedCfg = new MonitorWallpaperConfig
+            {
+                MonitorDevice = @"\\.\DISPLAY1",
+                Kind = WallpaperKind.DynamicProcedural,
+                DynamicSceneId = "AuroraFlow",
+                UserExplicitlyEnabledLive = false
+            };
+            var optInCheck = ctrl.ApplyMonitorConfig(blockedCfg);
+            Assert(!optInCheck.IsValid && optInCheck.ErrorCode == "OPT_IN_REQUIRED",
+                "Dynamic Wallpaper must require explicit opt-in before activating");
+
+            // 2. Time-of-day + existing local WeatherService cache awareness (zero new web service)
+            var snowWeather = new WeatherSnapshot(
+                "İstanbul", -1.5, -5.0, WeatherCode: 73, HumidityPercent: 84, WindSpeedKmh: 28.0,
+                PrecipitationProbabilityPercent: 90, null, null, DateTime.UtcNow, IsFromOfflineCache: true);
+            weather.SeedCachedSnapshot(snowWeather);
+
+            var noonClear = DynamicWallpaperEngine.EvaluateFrame(
+                new DynamicWallpaperParameters(DynamicWallpaperSceneKind.SolarHorizon, MaxFps: 24, UseWeatherCache: false),
+                new DateTime(2026, 12, 29, 13, 0, 0), null, 2.5, 0.25, 0.30, globalReducedMotion: false);
+            var nightSnow = DynamicWallpaperEngine.EvaluateFrame(
+                new DynamicWallpaperParameters(DynamicWallpaperSceneKind.WeatherAtmosphere, MaxFps: 24, UseWeatherCache: true, WeatherCity: "İstanbul"),
+                new DateTime(2026, 12, 29, 23, 30, 0), weather.GetCached("İstanbul"), 2.5, 0.75, 0.70, globalReducedMotion: false);
+
+            Assert(!noonClear.UsedWeatherCache && noonClear.Weather == DynamicWeatherCondition.Clear && noonClear.StarIntensity == 0.0,
+                "Noon time-only evaluation must be Clear with zero stars");
+            Assert(nightSnow.UsedWeatherCache && nightSnow.Weather == DynamicWeatherCondition.Snow && nightSnow.SkyTop != noonClear.SkyTop,
+                "Midnight cached-snow evaluation must reflect Snow weather and distinct night palette");
+            Assert(DynamicWallpaperEngine.MapWmoWeatherCode(61) == DynamicWeatherCondition.Rain &&
+                   DynamicWallpaperEngine.MapWmoWeatherCode(95) == DynamicWeatherCondition.Storm &&
+                   DynamicWallpaperEngine.MapWmoWeatherCode(45) == DynamicWeatherCondition.Fog,
+                "WMO weather code mapper mismatch");
+
+            // 3. Actual WPF DynamicWallpaperCanvas offscreen RenderTargetBitmap pixel verification
+            static byte[] RenderCanvas(DynamicWallpaperCanvas c)
+            {
+                c.Width = 320;
+                c.Height = 180;
+                c.Measure(new Size(320, 180));
+                c.Arrange(new Rect(0, 0, 320, 180));
+                c.UpdateLayout();
+                var rtb = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(c);
+                byte[] buf = new byte[320 * 180 * 4];
+                rtb.CopyPixels(buf, 320 * 4, 0);
+                return buf;
+            }
+
+            using var canvas = new DynamicWallpaperCanvas(weather, () => perf.CurrentPolicy.MaxVisualizerFps);
+            canvas.RenderDeterministicFrame(
+                new DynamicWallpaperParameters(DynamicWallpaperSceneKind.AuroraFlow, MaxFps: 24, UseWeatherCache: false, PointerInteractive: true),
+                new DateTime(2026, 12, 29, 12, 0, 0), null, 1.0, pointerX: 0.15, pointerY: 0.20, reducedMotion: false);
+            byte[] dayPixels = RenderCanvas(canvas);
+
+            canvas.RenderDeterministicFrame(
+                new DynamicWallpaperParameters(DynamicWallpaperSceneKind.WeatherAtmosphere, MaxFps: 24, UseWeatherCache: true, PointerInteractive: true),
+                new DateTime(2026, 12, 29, 23, 0, 0), snowWeather, 3.0, pointerX: 0.85, pointerY: 0.80, reducedMotion: false);
+            byte[] nightSnowPixels = RenderCanvas(canvas);
+
+            Assert(dayPixels.Any(b => b != 0) && nightSnowPixels.Any(b => b != 0), "Dynamic wallpaper renders must produce non-blank pixels");
+            Assert(!dayPixels.SequenceEqual(nightSnowPixels), "Day Clear and Night Snow dynamic wallpaper renders must be visibly distinct");
+
+            // 4. Bounds, FPS cap, Pause (Gaming/Fullscreen -> 0 ticks) & Reduced Motion static mode
+            perf.SetMode(PerformanceMode.Eco); // MaxVisualizerFps = 15
+            canvas.Configure(new DynamicWallpaperParameters(DynamicWallpaperSceneKind.TopographicWave, MaxFps: 60), activate: true);
+            Assert(canvas.EffectiveFps == 15, $"Eco performance policy must cap dynamic wallpaper FPS to 15 (got {canvas.EffectiveFps})");
+
+            canvas.SetPaused(true);
+            Assert(!canvas.IsTimerRunning, "Paused dynamic wallpaper must stop its timer completely (0 ticks/sec)");
+
+            canvas.SetPaused(false);
+            canvas.Configure(new DynamicWallpaperParameters(DynamicWallpaperSceneKind.AmbientParticles, MaxFps: 24, ReducedMotionStatic: true), activate: true);
+            Assert(!canvas.IsTimerRunning && canvas.CurrentFrame.IsReducedMotionStatic && !canvas.CurrentFrame.PointerInteractiveActive,
+                "ReducedMotionStatic must keep timer stopped and disable pointer movement");
+
+            // Surface integration check (in-app WallpaperRenderSurface)
+            using var surface = new WallpaperRenderSurface(weather, () => perf.CurrentPolicy.MaxVisualizerFps);
+            var validCfg = blockedCfg.Clone();
+            validCfg.UserExplicitlyEnabledLive = true;
+            var res = surface.ApplyConfig(validCfg, ctrl);
+            Assert(res.IsValid && surface.ActiveMediaPath == "dynamic://AuroraFlow", "WallpaperRenderSurface must accept DynamicProcedural");
+            surface.SetPaused(true);
+            Assert(surface.IsPaused && !surface.DynamicCanvas.IsTimerRunning, "Pausing WallpaperRenderSurface must pause DynamicWallpaperCanvas");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.15: Ambient Lighting (Synthetic Fixtures Only) + DEV.3 Settings, Localization & Routes ====================
+
+    public static void TestV3015AmbientLightingSyntheticProtectedContentCleanupAndDev3Ui(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_amb_dev3_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var mon1 = new MonitorInfoModel(IntPtr.Zero, 1, @"\\.\DISPLAY1", "Primary", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+
+            using var perf = new PerformanceService();
+            var sampler = new SyntheticAmbientFrameSampler();
+            using var amb = new AmbientLightingService(tempDir, () => [mon1], sampler, perf, enabled: false);
+
+            bool lastIndicator = false;
+            int indicatorEvents = 0;
+            amb.ActiveIndicatorChanged += (active, _) => { lastIndicator = active; indicatorEvents++; };
+
+            // 1. Strict two-step opt-in: disabled by default -> Start refused; enabled without explicit consent -> Start refused!
+            Assert(!amb.IsEnabled && !amb.IsCaptureSessionActive, "Ambient Lighting MUST default OFF");
+            Assert(!amb.StartCaptureSession(mon1.DeviceName, explicitUserConsent: true).IsCaptureSessionActive && sampler.SampleCallCount == 0,
+                "Disabled Ambient Lighting must refuse capture start");
+
+            amb.SetEnabled(true);
+            Assert(!amb.StartCaptureSession(mon1.DeviceName, explicitUserConsent: false).IsCaptureSessionActive && sampler.SampleCallCount == 0,
+                "Ambient Lighting must refuse start without explicit user consent");
+
+            // 2. Explicit user capture start -> live indicator ON, synthetic frames smoothed & applied to ThemeManager!
+            var started = amb.StartCaptureSession(mon1.DeviceName, explicitUserConsent: true);
+            Assert(started.IsCaptureSessionActive && lastIndicator && indicatorEvents >= 1,
+                "Explicitly started Ambient Lighting must activate capture session and raise active indicator");
+
+            sampler.NextSample = new AmbientFrameSample(true, false, SyntheticAmbientFrameSampler.CreateSolidBgra(32, 18, 220, 60, 75), 32, 18, "OK");
+            var s1 = amb.SampleOnce();
+            Assert(s1.Status == AmbientLightingStatus.Active && s1.SampleCount == 1 && s1.DerivedPalette is not null,
+                "Synthetic crimson frame must produce valid WCAG-checked palette");
+            ThemeManager.Instance.ApplyAmbientLightingPalette(s1.DerivedPalette, transitionMs: 0);
+            Assert(ThemeManager.Instance.ActiveWholeAppSource == ActiveThemeSource.AmbientLighting,
+                "ThemeManager must reflect AmbientLighting as active source when applied");
+
+            // 3. Protected DRM content frame -> MUST skip immediately, release resources & clear palette!
+            int releasesBeforeDrm = sampler.ReleaseCallCount;
+            sampler.NextSample = new AmbientFrameSample(false, ProtectedContentDetected: true, null, 0, 0, "ProtectedWindowVisibleOnMonitor");
+            var drmSnap = amb.SampleOnce();
+            Assert(drmSnap.Status == AmbientLightingStatus.ProtectedContentSkipped &&
+                   drmSnap.ProtectedSkipCount == 1 &&
+                   drmSnap.DerivedPalette is null &&
+                   sampler.ReleaseCallCount > releasesBeforeDrm,
+                "Protected content must skip sampling, release transient buffer, and clear derived palette");
+
+            // 4. Bounded resource cleanup on Gaming Mode, Fullscreen, Hidden, and Stop!
+            sampler.NextSample = new AmbientFrameSample(true, false, SyntheticAmbientFrameSampler.CreateSolidBgra(32, 18, 40, 180, 220), 32, 18, "OK");
+            Assert(amb.SampleOnce().Status == AmbientLightingStatus.Active, "Should resume cleanly once protected window is gone");
+
+            int samplesBeforeGaming = sampler.SampleCallCount;
+            perf.SetGamingSuppression(true);
+            Assert(amb.CurrentStatus == AmbientLightingStatus.PausedGaming && !lastIndicator, "Gaming suppression must pause Ambient Lighting & turn off live indicator");
+            amb.SampleOnce();
+            Assert(sampler.SampleCallCount == samplesBeforeGaming, "Paused Ambient Lighting must execute ZERO sampler calls");
+
+            perf.SetGamingSuppression(false);
+            perf.SetFullscreenSuppression(true);
+            Assert(amb.CurrentStatus == AmbientLightingStatus.PausedFullscreen, "Fullscreen suppression must pause Ambient Lighting");
+            perf.SetFullscreenSuppression(false);
+
+            amb.SetHostHidden(true);
+            Assert(amb.CurrentStatus == AmbientLightingStatus.PausedHidden, "Hidden host must pause Ambient Lighting");
+            amb.SetHostHidden(false);
+
+            amb.StopCaptureSession("TestComplete");
+            ThemeManager.Instance.ApplyAmbientLightingPalette(null, transitionMs: 0);
+            Assert(amb.CurrentStatus == AmbientLightingStatus.Off && !lastIndicator &&
+                   ThemeManager.Instance.ActiveWholeAppSource == ActiveThemeSource.SelectedTheme,
+                "Stopping Ambient Lighting must clean up and revert ThemeManager to SelectedTheme");
+
+            // 5. DEV.3 Settings UI, Strict OFF defaults, Lazy Hub, Search Index, TR/EN & Command Space routes
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            var store = new SettingsStore(settingsPath);
+            store.Load();
+            Assert(!store.Current.EnableGamingMode && !store.Current.EnableDynamicWallpaper && !store.Current.EnableAmbientLighting,
+                "All DEV.3 features (Gaming Mode, Dynamic Wallpaper, Ambient Lighting) MUST default OFF");
+
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(store, monSvc);
+            Assert(!hub.HasCreatedGamingMode && !hub.HasCreatedAmbientLighting,
+                "GamingMode & AmbientLighting services must remain lazy until accessed or enabled");
+
+            using var hk = new GlobalHotkeyService();
+            var settingsWin = new SettingsWindow(store, monSvc, hk, serviceHub: hub);
+            Assert(settingsWin.GamingModeStudio is not null && settingsWin.AmbientLightingStudio is not null && settingsWin.WallpaperStudio is not null,
+                "SettingsWindow must host GamingModeStudio, AmbientLightingStudio, and WallpaperStudio");
+
+            Assert(settingsWin.FilterSectionsByQuery("gaming mode").Contains("performance"), "Settings search must find gaming mode");
+            Assert(settingsWin.FilterSectionsByQuery("oyun modu").Contains("performance"), "Settings search must find oyun modu");
+            Assert(settingsWin.FilterSectionsByQuery("dynamic wallpaper").Contains("appearance"), "Settings search must find dynamic wallpaper");
+            Assert(settingsWin.FilterSectionsByQuery("ambient lighting").Contains("appearance"), "Settings search must find ambient lighting");
+            Assert(settingsWin.FilterSectionsByQuery("ortam aydinlatma").Contains("appearance"), "Settings search must find ortam aydinlatma");
+
+            // TR <-> EN live switch across new DEV.3 studios
+            LocalizationService.Instance.Language = "en";
+            settingsWin.GamingModeStudio!.Refresh();
+            settingsWin.AmbientLightingStudio!.Refresh();
+            settingsWin.V3WorkspaceSuite!.Refresh();
+            Assert(settingsWin.GamingModeStudio.StatusSummary.Contains("Disabled", StringComparison.OrdinalIgnoreCase), "GamingModeStudio EN status mismatch");
+            LocalizationService.Instance.Language = "tr";
+            settingsWin.GamingModeStudio.Refresh();
+            settingsWin.AmbientLightingStudio.Refresh();
+            settingsWin.V3WorkspaceSuite.Refresh();
+            Assert(settingsWin.GamingModeStudio.StatusSummary.Contains("Devre dışı", StringComparison.OrdinalIgnoreCase), "GamingModeStudio TR status mismatch");
+            settingsWin.Close();
+
+            // Command Space DEV.3 routes
+            var indexer = new AppIndexer();
+            var search = new SearchEngine(indexer, store);
+            Assert(search.Search("> gaming").Items.Any(r => r.Target == "ik4rus://gaming/toggle"), "Command Space > gaming route missing");
+            Assert(search.Search("> dynamic wallpaper").Items.Any(r => r.Target == "ik4rus://settings/appearance"), "Command Space > dynamic wallpaper route missing");
+            Assert(search.Search("> ambient").Items.Any(r => r.Target == "ik4rus://ambient/stop"), "Command Space > ambient stop route missing");
+            Assert(search.Search("> space rollback").Items.Any(r => r.Target == "ik4rus://space/rollback"), "Command Space > space rollback route missing");
+            Assert(search.Search("> workspace memory").Items.Any(r => r.Target == "ik4rus://settings/workspaces"), "Command Space > workspace memory route missing");
+        }
+        finally
+        {
+            LocalizationService.Instance.Language = "tr";
+            ThemeManager.Instance.ApplyAmbientLightingPalette(null, transitionMs: 0);
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }

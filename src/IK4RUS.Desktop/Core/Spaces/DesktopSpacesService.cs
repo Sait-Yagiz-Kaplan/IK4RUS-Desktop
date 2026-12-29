@@ -42,6 +42,16 @@ public sealed class DesktopSpaceDefinition
     };
 }
 
+public sealed record DesktopSpaceRollbackSnapshot(
+    string PreviousSpaceId,
+    string TargetSpaceId,
+    string? PreviousThemeId,
+    string? PreviousWidgetLayoutId,
+    string? PreviousWorkspaceId,
+    string? PreviousWallpaperPresetId,
+    bool WindowLayoutWasRestored,
+    DateTime CapturedUtc);
+
 public sealed record DesktopSpaceSwitchResult(
     bool Success,
     bool Enabled,
@@ -50,7 +60,10 @@ public sealed record DesktopSpaceSwitchResult(
     bool ThemeApplied,
     bool WidgetLayoutApplied,
     int WindowLayoutAppliedCount,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    bool WorkspaceApplied = false,
+    bool WallpaperPresetApplied = false,
+    bool RolledBack = false);
 
 internal sealed class DesktopSpacesStoreDocument
 {
@@ -61,9 +74,10 @@ internal sealed class DesktopSpacesStoreDocument
 
 /// <summary>
 /// V3.0 Desktop Spaces service (Feature #10):
-/// Coordinates independent widget layouts, themes, workspaces, pinned apps, and optional
-/// window layouts per space. Strictly opt-in/disableable, lazy-initialized, event-driven,
-/// atomic JSON persistence, fault-isolated switching, and one-step switchback undo.
+/// Coordinates independent widget layouts, themes, workspaces, wallpaper presets, pinned apps,
+/// and optional window layouts per space. Strictly opt-in/disableable, lazy-initialized,
+/// event-driven, atomic JSON persistence, fault-isolated switching, transactional rollback on
+/// failure, and reversible switchback undo.
 /// </summary>
 public sealed class DesktopSpacesService : IIk4rusService
 {
@@ -83,18 +97,21 @@ public sealed class DesktopSpacesService : IIk4rusService
 
     private string _activeSpaceId = "main";
     private string? _previousSpaceId;
+    private DesktopSpaceRollbackSnapshot? _lastSwitchSnapshot;
     private bool _isEnabled;
     private ServiceLifecycleState _state = ServiceLifecycleState.Stopped;
 
     public string ServiceId => "DesktopSpacesService";
     public ServiceLifecycleState State => _state;
-    public int ActiveSubscriberCount => 0;
+    public int ActiveSubscriberCount => (SpacesChanged?.GetInvocationList().Length ?? 0) + (ActiveSpaceChanged?.GetInvocationList().Length ?? 0);
     public long FaultCount { get; private set; }
     public string? LastError { get; private set; }
 
     public bool IsEnabled => _isEnabled;
     public string ActiveSpaceId { get { lock (_gate) return _activeSpaceId; } }
     public string? PreviousSpaceId { get { lock (_gate) return _previousSpaceId; } }
+    public DesktopSpaceRollbackSnapshot? LastSwitchSnapshot { get { lock (_gate) return _lastSwitchSnapshot; } }
+    public bool CanRollbackLastSwitch { get { lock (_gate) return _lastSwitchSnapshot is not null; } }
 
     public event Action? SpacesChanged;
     public event Action<DesktopSpaceDefinition>? ActiveSpaceChanged;
@@ -158,8 +175,10 @@ public sealed class DesktopSpacesService : IIk4rusService
         string? widgetLayoutId = null,
         string? workspaceId = null,
         string? windowLayoutId = null,
-        string? accentHex = null)
+        string? accentHex = null,
+        string? wallpaperPresetId = null)
     {
+        DesktopSpaceDefinition result;
         lock (_gate)
         {
             if (_spaces.Count >= MaxSpaces)
@@ -176,15 +195,17 @@ public sealed class DesktopSpacesService : IIk4rusService
                 WidgetLayoutId = string.IsNullOrWhiteSpace(widgetLayoutId) ? id : widgetLayoutId.Trim(),
                 WorkspaceId = string.IsNullOrWhiteSpace(workspaceId) ? null : workspaceId.Trim(),
                 WindowLayoutId = string.IsNullOrWhiteSpace(windowLayoutId) ? null : windowLayoutId.Trim(),
+                WallpaperPresetId = string.IsNullOrWhiteSpace(wallpaperPresetId) ? null : wallpaperPresetId.Trim(),
                 Order = _spaces.Count,
                 IsDefault = false,
                 UpdatedUtc = DateTime.UtcNow
             };
             _spaces.Add(created);
             SaveLocked();
-            SpacesChanged?.Invoke();
-            return created.DeepClone();
+            result = created.DeepClone();
         }
+        SpacesChanged?.Invoke();
+        return result;
     }
 
     public bool UpdateSpace(DesktopSpaceDefinition updated)
@@ -219,6 +240,7 @@ public sealed class DesktopSpacesService : IIk4rusService
 
     public DesktopSpaceDefinition? DuplicateSpace(string sourceId, string? newName = null)
     {
+        DesktopSpaceDefinition? result;
         lock (_gate)
         {
             if (_spaces.Count >= MaxSpaces) return null;
@@ -233,9 +255,10 @@ public sealed class DesktopSpacesService : IIk4rusService
             copy.UpdatedUtc = DateTime.UtcNow;
             _spaces.Add(copy);
             SaveLocked();
-            SpacesChanged?.Invoke();
-            return copy.DeepClone();
+            result = copy.DeepClone();
         }
+        SpacesChanged?.Invoke();
+        return result;
     }
 
     public bool DeleteSpace(string spaceId)
@@ -252,6 +275,12 @@ public sealed class DesktopSpacesService : IIk4rusService
                 _activeSpaceId = _spaces[0].Id;
             if (string.Equals(_previousSpaceId, target.Id, StringComparison.OrdinalIgnoreCase))
                 _previousSpaceId = null;
+            if (_lastSwitchSnapshot is not null &&
+                (_lastSwitchSnapshot.TargetSpaceId.Equals(target.Id, StringComparison.OrdinalIgnoreCase) ||
+                 _lastSwitchSnapshot.PreviousSpaceId.Equals(target.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                _lastSwitchSnapshot = null;
+            }
 
             for (int i = 0; i < _spaces.Count; i++) _spaces[i].Order = i;
             SaveLocked();
@@ -284,15 +313,22 @@ public sealed class DesktopSpacesService : IIk4rusService
     }
 
     /// <summary>
-    /// Switches the active Desktop Space and coordinates its bound Theme, Widget Layout,
-    /// and optional Desktop Layout Memory restore with strict per-binding fault isolation.
+    /// Switches the active Desktop Space and coordinates its bound Theme, isolated Widget Layout,
+    /// Workspace, optional Wallpaper preset, and optional Desktop Layout Memory restore.
+    /// Supports both fault-isolated best-effort switching (default) and strict atomic rollback
+    /// (`rollbackOnFailure: true`) that reverts all applied bindings if any step fails.
     /// </summary>
     public DesktopSpaceSwitchResult SwitchToSpace(
         string idOrName,
         bool restoreWindowLayout = false,
         Action<string>? applyTheme = null,
         Action<string>? applyWidgetLayout = null,
-        Func<string, LayoutApplyResult>? applyWindowLayout = null)
+        Func<string, LayoutApplyResult>? applyWindowLayout = null,
+        Action<string>? ensureWidgetLayout = null,
+        Action<string>? applyWorkspace = null,
+        Action<string>? applyWallpaperPreset = null,
+        Func<LayoutApplyResult>? undoWindowLayout = null,
+        bool rollbackOnFailure = false)
     {
         if (!_isEnabled)
         {
@@ -304,7 +340,9 @@ public sealed class DesktopSpacesService : IIk4rusService
         }
 
         DesktopSpaceDefinition? target;
+        DesktopSpaceDefinition? previousDef;
         string prevId;
+        string? prevPrevId;
         lock (_gate)
         {
             target = _spaces.FirstOrDefault(s =>
@@ -318,6 +356,9 @@ public sealed class DesktopSpacesService : IIk4rusService
             }
 
             prevId = _activeSpaceId;
+            prevPrevId = _previousSpaceId;
+            previousDef = _spaces.FirstOrDefault(s => s.Id.Equals(prevId, StringComparison.OrdinalIgnoreCase))?.DeepClone();
+
             if (!prevId.Equals(target.Id, StringComparison.OrdinalIgnoreCase))
                 _previousSpaceId = prevId;
             _activeSpaceId = target.Id;
@@ -328,7 +369,10 @@ public sealed class DesktopSpacesService : IIk4rusService
         var warnings = new List<string>();
         bool themeApplied = false;
         bool widgetApplied = false;
+        bool workspaceApplied = false;
+        bool wallpaperApplied = false;
         int windowMoved = 0;
+        bool anyHardFailure = false;
 
         if (!string.IsNullOrWhiteSpace(target.ThemeId) && applyTheme is not null)
         {
@@ -342,13 +386,15 @@ public sealed class DesktopSpacesService : IIk4rusService
                 FaultCount++;
                 LastError = ex.Message;
                 warnings.Add($"Theme failed: {ex.Message}");
+                anyHardFailure = true;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(target.WidgetLayoutId) && applyWidgetLayout is not null)
+        if ((!anyHardFailure || !rollbackOnFailure) && !string.IsNullOrWhiteSpace(target.WidgetLayoutId) && applyWidgetLayout is not null)
         {
             try
             {
+                ensureWidgetLayout?.Invoke(target.WidgetLayoutId);
                 applyWidgetLayout(target.WidgetLayoutId);
                 widgetApplied = true;
             }
@@ -357,10 +403,43 @@ public sealed class DesktopSpacesService : IIk4rusService
                 FaultCount++;
                 LastError = ex.Message;
                 warnings.Add($"WidgetLayout failed: {ex.Message}");
+                anyHardFailure = true;
             }
         }
 
-        if (restoreWindowLayout && !string.IsNullOrWhiteSpace(target.WindowLayoutId) && applyWindowLayout is not null)
+        if ((!anyHardFailure || !rollbackOnFailure) && !string.IsNullOrWhiteSpace(target.WorkspaceId) && applyWorkspace is not null)
+        {
+            try
+            {
+                applyWorkspace(target.WorkspaceId);
+                workspaceApplied = true;
+            }
+            catch (Exception ex)
+            {
+                FaultCount++;
+                LastError = ex.Message;
+                warnings.Add($"Workspace failed: {ex.Message}");
+                anyHardFailure = true;
+            }
+        }
+
+        if ((!anyHardFailure || !rollbackOnFailure) && !string.IsNullOrWhiteSpace(target.WallpaperPresetId) && applyWallpaperPreset is not null)
+        {
+            try
+            {
+                applyWallpaperPreset(target.WallpaperPresetId);
+                wallpaperApplied = true;
+            }
+            catch (Exception ex)
+            {
+                FaultCount++;
+                LastError = ex.Message;
+                warnings.Add($"WallpaperPreset failed: {ex.Message}");
+                anyHardFailure = true;
+            }
+        }
+
+        if ((!anyHardFailure || !rollbackOnFailure) && restoreWindowLayout && !string.IsNullOrWhiteSpace(target.WindowLayoutId) && applyWindowLayout is not null)
         {
             try
             {
@@ -376,6 +455,71 @@ public sealed class DesktopSpacesService : IIk4rusService
                 FaultCount++;
                 LastError = ex.Message;
                 warnings.Add($"WindowLayout failed: {ex.Message}");
+                anyHardFailure = true;
+            }
+        }
+
+        // Atomic rollback if requested and any binding failed
+        if (rollbackOnFailure && anyHardFailure)
+        {
+            if (windowMoved > 0 && undoWindowLayout is not null)
+            {
+                try { undoWindowLayout(); } catch { }
+            }
+            if (wallpaperApplied && !string.IsNullOrWhiteSpace(previousDef?.WallpaperPresetId) && applyWallpaperPreset is not null)
+            {
+                try { applyWallpaperPreset(previousDef.WallpaperPresetId); } catch { }
+            }
+            if (workspaceApplied && !string.IsNullOrWhiteSpace(previousDef?.WorkspaceId) && applyWorkspace is not null)
+            {
+                try { applyWorkspace(previousDef.WorkspaceId); } catch { }
+            }
+            if (widgetApplied && !string.IsNullOrWhiteSpace(previousDef?.WidgetLayoutId) && applyWidgetLayout is not null)
+            {
+                try { applyWidgetLayout(previousDef.WidgetLayoutId); } catch { }
+            }
+            if (themeApplied && !string.IsNullOrWhiteSpace(previousDef?.ThemeId) && applyTheme is not null)
+            {
+                try { applyTheme(previousDef.ThemeId); } catch { }
+            }
+
+            lock (_gate)
+            {
+                _activeSpaceId = prevId;
+                _previousSpaceId = prevPrevId;
+                SaveLocked();
+            }
+
+            warnings.Add("Rolled back to previous space due to binding failure");
+            SpacesChanged?.Invoke();
+
+            return new DesktopSpaceSwitchResult(
+                Success: false,
+                Enabled: true,
+                ActiveSpaceId: prevId,
+                PreviousSpaceId: prevPrevId,
+                ThemeApplied: false,
+                WidgetLayoutApplied: false,
+                WindowLayoutAppliedCount: 0,
+                Warnings: warnings,
+                WorkspaceApplied: false,
+                WallpaperPresetApplied: false,
+                RolledBack: true);
+        }
+
+        lock (_gate)
+        {
+            if (!prevId.Equals(target.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastSwitchSnapshot = new DesktopSpaceRollbackSnapshot(
+                    PreviousSpaceId: prevId,
+                    TargetSpaceId: target.Id,
+                    PreviousThemeId: previousDef?.ThemeId,
+                    PreviousWidgetLayoutId: previousDef?.WidgetLayoutId,
+                    PreviousWorkspaceId: previousDef?.WorkspaceId,
+                    PreviousWallpaperPresetId: previousDef?.WallpaperPresetId,
+                    WindowLayoutWasRestored: windowMoved > 0,
+                    CapturedUtc: DateTime.UtcNow);
             }
         }
 
@@ -390,14 +534,112 @@ public sealed class DesktopSpacesService : IIk4rusService
             ThemeApplied: themeApplied,
             WidgetLayoutApplied: widgetApplied,
             WindowLayoutAppliedCount: windowMoved,
-            Warnings: warnings);
+            Warnings: warnings,
+            WorkspaceApplied: workspaceApplied,
+            WallpaperPresetApplied: wallpaperApplied,
+            RolledBack: false);
+    }
+
+    /// <summary>
+    /// Explicitly rolls back the most recent Desktop Space switch, restoring the prior space's
+    /// Theme, isolated Widget Layout, Workspace, Wallpaper preset, and undoing Window Layout if applied.
+    /// </summary>
+    public DesktopSpaceSwitchResult RollbackLastSwitch(
+        Action<string>? applyTheme = null,
+        Action<string>? applyWidgetLayout = null,
+        Action<string>? applyWorkspace = null,
+        Action<string>? applyWallpaperPreset = null,
+        Func<LayoutApplyResult>? undoWindowLayout = null)
+    {
+        if (!_isEnabled)
+        {
+            return new DesktopSpaceSwitchResult(
+                false, false, ActiveSpaceId, PreviousSpaceId, false, false, 0, ["Disabled"]);
+        }
+
+        DesktopSpaceRollbackSnapshot? snap;
+        DesktopSpaceDefinition? priorSpace;
+        string currentId;
+        lock (_gate)
+        {
+            snap = _lastSwitchSnapshot;
+            if (snap is null)
+            {
+                return new DesktopSpaceSwitchResult(
+                    false, true, _activeSpaceId, _previousSpaceId, false, false, 0, ["No switch to roll back"]);
+            }
+
+            currentId = _activeSpaceId;
+            priorSpace = _spaces.FirstOrDefault(s => s.Id.Equals(snap.PreviousSpaceId, StringComparison.OrdinalIgnoreCase))?.DeepClone();
+            if (priorSpace is null)
+            {
+                _lastSwitchSnapshot = null;
+                return new DesktopSpaceSwitchResult(
+                    false, true, _activeSpaceId, _previousSpaceId, false, false, 0, ["Previous space no longer exists"]);
+            }
+
+            _activeSpaceId = priorSpace.Id;
+            _previousSpaceId = currentId;
+            _lastSwitchSnapshot = null;
+            SaveLocked();
+        }
+
+        var warnings = new List<string>();
+        bool themeApplied = false, widgetApplied = false, workspaceApplied = false, wallpaperApplied = false;
+        int windowUndoCount = 0;
+
+        if (!string.IsNullOrWhiteSpace(snap.PreviousThemeId) && applyTheme is not null)
+        {
+            try { applyTheme(snap.PreviousThemeId); themeApplied = true; }
+            catch (Exception ex) { warnings.Add($"Rollback theme failed: {ex.Message}"); }
+        }
+        if (!string.IsNullOrWhiteSpace(snap.PreviousWidgetLayoutId) && applyWidgetLayout is not null)
+        {
+            try { applyWidgetLayout(snap.PreviousWidgetLayoutId); widgetApplied = true; }
+            catch (Exception ex) { warnings.Add($"Rollback widget layout failed: {ex.Message}"); }
+        }
+        if (!string.IsNullOrWhiteSpace(snap.PreviousWorkspaceId) && applyWorkspace is not null)
+        {
+            try { applyWorkspace(snap.PreviousWorkspaceId); workspaceApplied = true; }
+            catch (Exception ex) { warnings.Add($"Rollback workspace failed: {ex.Message}"); }
+        }
+        if (!string.IsNullOrWhiteSpace(snap.PreviousWallpaperPresetId) && applyWallpaperPreset is not null)
+        {
+            try { applyWallpaperPreset(snap.PreviousWallpaperPresetId); wallpaperApplied = true; }
+            catch (Exception ex) { warnings.Add($"Rollback wallpaper preset failed: {ex.Message}"); }
+        }
+        if (snap.WindowLayoutWasRestored && undoWindowLayout is not null)
+        {
+            try { windowUndoCount = undoWindowLayout().AppliedCount; }
+            catch (Exception ex) { warnings.Add($"Rollback window layout failed: {ex.Message}"); }
+        }
+
+        ActiveSpaceChanged?.Invoke(priorSpace);
+        SpacesChanged?.Invoke();
+
+        return new DesktopSpaceSwitchResult(
+            Success: true,
+            Enabled: true,
+            ActiveSpaceId: priorSpace.Id,
+            PreviousSpaceId: currentId,
+            ThemeApplied: themeApplied,
+            WidgetLayoutApplied: widgetApplied,
+            WindowLayoutAppliedCount: windowUndoCount,
+            Warnings: warnings,
+            WorkspaceApplied: workspaceApplied,
+            WallpaperPresetApplied: wallpaperApplied,
+            RolledBack: true);
     }
 
     public DesktopSpaceSwitchResult SwitchToPreviousSpace(
         bool restoreWindowLayout = false,
         Action<string>? applyTheme = null,
         Action<string>? applyWidgetLayout = null,
-        Func<string, LayoutApplyResult>? applyWindowLayout = null)
+        Func<string, LayoutApplyResult>? applyWindowLayout = null,
+        Action<string>? ensureWidgetLayout = null,
+        Action<string>? applyWorkspace = null,
+        Action<string>? applyWallpaperPreset = null,
+        Func<LayoutApplyResult>? undoWindowLayout = null)
     {
         string? prev = PreviousSpaceId;
         if (string.IsNullOrWhiteSpace(prev))
@@ -405,7 +647,9 @@ public sealed class DesktopSpacesService : IIk4rusService
             return new DesktopSpaceSwitchResult(
                 false, _isEnabled, ActiveSpaceId, null, false, false, 0, ["No previous space"]);
         }
-        return SwitchToSpace(prev, restoreWindowLayout, applyTheme, applyWidgetLayout, applyWindowLayout);
+        return SwitchToSpace(
+            prev, restoreWindowLayout, applyTheme, applyWidgetLayout, applyWindowLayout,
+            ensureWidgetLayout, applyWorkspace, applyWallpaperPreset, undoWindowLayout);
     }
 
     private void LoadOrSeed()

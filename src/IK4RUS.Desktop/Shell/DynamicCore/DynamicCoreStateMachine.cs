@@ -49,7 +49,30 @@ public enum DynamicCoreContextKind
     Microphone = 6,
     Gaming = 7,
     Replay = 8,
-    Recording = 9
+    Recording = 9,
+    AmbientLighting = 10
+}
+
+/// <summary>
+/// Extensible quick interaction control descriptor displayed in Dynamic Core 3.0 Expanded view.
+/// Strictly bound to safe internal `ik4rus://` URIs (never arbitrary shell commands).
+/// </summary>
+public sealed class DynamicCoreQuickControl
+{
+    public string Id { get; set; } = string.Empty;
+    public string LabelTr { get; set; } = string.Empty;
+    public string LabelEn { get; set; } = string.Empty;
+    public string ActionUri { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+    public int Order { get; set; }
+
+    public string GetLabel(bool turkish) => turkish
+        ? (string.IsNullOrWhiteSpace(LabelTr) ? LabelEn : LabelTr)
+        : (string.IsNullOrWhiteSpace(LabelEn) ? LabelTr : LabelEn);
+
+    public bool HasSafeActionUri =>
+        !string.IsNullOrWhiteSpace(ActionUri) &&
+        ActionUri.Trim().StartsWith("ik4rus://", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record DynamicCoreContextSnapshot(
@@ -78,6 +101,7 @@ public sealed class DynamicCoreStateMachine
     private bool _isPointerOver;
     private bool _isControlCenterOpen;
     private bool _isManuallyExpanded;
+    private bool _isNotificationHoverPaused;
     private bool _pausedIdleExpired;
     private PausedMediaBehavior _pausedMediaBehavior = PausedMediaBehavior.HideAfterDelay;
     private readonly Dictionary<DynamicCoreContextKind, DynamicCoreContextSnapshot> _activeContexts = new();
@@ -97,6 +121,7 @@ public sealed class DynamicCoreStateMachine
         int prio = priorityOverride ?? kind switch
         {
             DynamicCoreContextKind.Recording => 110,
+            DynamicCoreContextKind.AmbientLighting => 105,
             DynamicCoreContextKind.Gaming => 100,
             DynamicCoreContextKind.Replay => 95,
             DynamicCoreContextKind.Microphone => 90,
@@ -164,6 +189,7 @@ public sealed class DynamicCoreStateMachine
     public bool IsGamingProfileSuppressed => _isGamingProfileSuppressed;
     public bool IsControlCenterOpen => _isControlCenterOpen;
     public bool IsManuallyExpanded => _isManuallyExpanded;
+    public bool IsNotificationAutoDismissPaused => _isNotificationHoverPaused && _state == DynamicCoreState.Notification;
 
     /// <summary>
     /// True when the Core has an active playing session OR a paused session allowed by PausedMediaBehavior.
@@ -264,9 +290,16 @@ public sealed class DynamicCoreStateMachine
         if (_userHidden || (_isFullscreenActive && FullscreenBehavior != FullscreenCoreBehavior.KeepVisible))
             return false;
 
-        // Do not collapse Expanded, MusicExpanded, ControlCenter, Volume, or Notification on hover
+        // Pause notification auto-dismiss while pointer is hovering so user can read/click actions
+        if (_state == DynamicCoreState.Notification)
+        {
+            _isNotificationHoverPaused = true;
+            return false;
+        }
+
+        // Do not collapse Expanded, MusicExpanded, ControlCenter, or Volume on hover
         if (_state is DynamicCoreState.Expanded or DynamicCoreState.MusicExpanded or DynamicCoreState.ControlCenter
-            or DynamicCoreState.Volume or DynamicCoreState.Notification)
+            or DynamicCoreState.Volume)
             return false;
 
         return Commit(HasActiveMediaPresentation ? DynamicCoreState.MusicHover : DynamicCoreState.Hover, "PointerEnter");
@@ -275,11 +308,24 @@ public sealed class DynamicCoreStateMachine
     public bool OnPointerLeave()
     {
         _isPointerOver = false;
+        if (_state == DynamicCoreState.Notification && _isNotificationHoverPaused)
+        {
+            _isNotificationHoverPaused = false;
+            return false;
+        }
         if (_state is DynamicCoreState.Hover or DynamicCoreState.MusicHover)
         {
             return Commit(HasActiveMediaPresentation ? DynamicCoreState.MusicCompact : DynamicCoreState.Idle, "PointerLeave");
         }
         return false;
+    }
+
+    public bool DismissActiveNotification()
+    {
+        if (_state != DynamicCoreState.Notification) return false;
+        _isNotificationHoverPaused = false;
+        InvalidateTransientTimers();
+        return Commit(ResolveBaseState(), "NotificationDismissed");
     }
 
     public bool ExpandManual()
@@ -454,6 +500,7 @@ public sealed class DynamicCoreStateMachine
     {
         if (timerGeneration != _transientTimerGeneration) return false;
         if (_state is not (DynamicCoreState.Volume or DynamicCoreState.Notification)) return false;
+        if (_state == DynamicCoreState.Notification && _isNotificationHoverPaused) return false;
 
         return Commit(ResolveBaseState(), "TransientExpired");
     }

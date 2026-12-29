@@ -396,6 +396,7 @@ public sealed class SharedPointerCoordinator : IIk4rusService
 
     private IQuickWheelActionExecutor? _actionExecutor;
     private ServiceLifecycleState _state = ServiceLifecycleState.Stopped;
+    private bool _gamingSuspended;
     private bool _disposed;
 
     // Active mouse button bitmask (to yield Smart Corners & Spotlight Cursor while dragging!)
@@ -437,6 +438,19 @@ public sealed class SharedPointerCoordinator : IIk4rusService
     }
 
     public bool IsHookActive => _inputSource.IsHookInstalled;
+    public bool IsGamingSuspended { get { lock (_gate) return _gamingSuspended; } }
+
+    public void SetGamingSuspended(bool suspended)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _gamingSuspended != suspended;
+            _gamingSuspended = suspended;
+        }
+        if (changed)
+            RefreshHookState();
+    }
 
     public bool NeedsActiveTimer
     {
@@ -506,9 +520,10 @@ public sealed class SharedPointerCoordinator : IIk4rusService
     {
         if (_disposed) return;
 
-        bool shouldRun = ActiveConsumerCount > 0;
+        bool shouldRun;
         lock (_gate)
         {
+            shouldRun = ActiveConsumerCount > 0 && !_gamingSuspended;
             if (shouldRun)
             {
                 if (!_inputSource.IsHookInstalled)
@@ -531,7 +546,9 @@ public sealed class SharedPointerCoordinator : IIk4rusService
                 ResetInFlightStateLocked();
                 if (_inputSource.IsHookInstalled)
                     _inputSource.Stop();
-                _state = ServiceLifecycleState.Stopped;
+                _state = _gamingSuspended && ActiveConsumerCount > 0
+                    ? ServiceLifecycleState.Paused
+                    : ServiceLifecycleState.Stopped;
             }
         }
 

@@ -11,11 +11,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>IK4RUS.Desktop</AssemblyName>
     <RootNamespace>IK4RUS.Desktop</RootNamespace>
-    <Version>3.0.0-dev.2</Version>
+    <Version>3.0.0-dev.3</Version>
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
     <FileVersion>3.0.0.0</FileVersion>
     <Product>IK4RUS Desktop</Product>
-    <Description>IK4RUS Desktop V3.0-DEV.2 — Shared Pointer Coordinator, Quick Wheel, Mouse Gestures, Smart Corners, Spotlight Cursor, Desktop Layout Memory, Desktop Spaces &amp; Workspace Memory</Description>
+    <Description>IK4RUS Desktop V3.0-DEV.3 — Workspace Memory, Desktop Spaces, Gaming Mode, Dynamic Core 3.0, Dynamic Wallpaper, Ambient Lighting &amp; Shared Pointer Suite</Description>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CA1416;WFAC010</NoWarn>

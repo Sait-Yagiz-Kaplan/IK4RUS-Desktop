@@ -1,5 +1,26 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.3 (Development Preview — Unreleased)
+- **Workspace Memory (Feature #5 — Complete Safe Opt-In Session Restore):**
+  - Extended restart-safe persistence with full multi-monitor/DPI/Normal/Maximized geometry (strictly zero HWNDs or PIDs on disk).
+  - Added single-use expiring `WorkspaceRestoreConsentToken` with explicit per-app entry approval and replay rejection.
+  - Added controlled bounded-retry window matching and DPI/monitor-fallback layout placement (`ExecuteRestoreSessionAsync`), plus safe production `Win32SafeWorkspaceLauncher` and opt-in `Win32WorkspaceStartupAdapter` (never invoked during dev/tests), and upgraded `V3WorkspaceSuiteView` with dry-run preview & per-app checkboxes.
+- **Desktop Spaces (Feature #10 — Isolation & Rollback Hardening):**
+  - Fixed lock-held event invocations in `DesktopSpacesService` (`CreateSpace`/`DuplicateSpace`) and `DesktopLayoutMemoryService` (`SaveNamedLayout`).
+  - Added full binding coordination (`WorkspaceId`, `WallpaperPresetId`, isolated `WidgetLayoutService` creation), transactional `rollbackOnFailure`, explicit `RollbackLastSwitch`, and Space duplicate/delete/rollback controls in `V3WorkspaceSuiteView` + Command Space `> space rollback`.
+- **Gaming Mode (Feature #4 — Complete Implementation):**
+  - Added `GamingModeService`, `GamingModeClassifier`, read-only `Win32GamingForegroundProbe` (zero process memory inspection, zero anti-cheat interaction), configurable detection modes (`ManualOnly`, `AllowlistOnly`, `FullscreenAndAllowlist`), Game Allowlist & Excluded Non-Game Fullscreen lists, exit grace anti-flap hold, and reversible suspension across `PerformanceService`, `NotificationService`, `SharedPointerCoordinator` (unhooks `WH_MOUSE_LL` during gaming), `WallpaperService`, `AmbientLightingService`, and Dynamic Core.
+  - Added `GamingModeStudioView` in Settings (opt-in OFF default, TR/EN) and Command Space `> gaming` toggle.
+- **Dynamic Core 3.0 (Feature #6 — Interruptible Transitions, Rich Notifications & Quick Controls):**
+  - Fixed stale-visible layer leak and outgoing hit-testing during rapid A->B->C state interruptions.
+  - Added rich notifications with subtitle, safe `ik4rus://` interactive action button, dismiss button, optional progress bar, non-lossy priority preemption re-queueing, and hover-to-pause auto-dismiss.
+  - Added extensible Quick Interaction Controls bar in Expanded Core and unmistakable `AMBIENT` live indicator pill with inline Stop control.
+- **Dynamic Wallpaper (Feature #2 — Lightweight Animated Procedural Layer):**
+  - Added `DynamicWallpaperEngine` and `DynamicWallpaperCanvas` with 5 lightweight procedural scenes (`AuroraFlow`, `SolarHorizon`, `AmbientParticles`, `TopographicWave`, `WeatherAtmosphere`), smooth 24h time-of-day + existing local cached `WeatherService` integration (zero new web service or account), subtle pointer interactivity, strict FPS cap (5..30, bounded by `PerformanceService`), instant pause (0 ticks/s) on Gaming/Fullscreen/Hidden, Reduced Motion static frame, strict opt-in OFF default, and `WallpaperStudioView` UI.
+- **Ambient Lighting (Feature #13 — Explicit Opt-In Transient Palette Sampling):**
+  - Added `AmbientLightingService`, `Win32DesktopAmbientSampler` (tiny `32x18` transient GDI downsample, `GetWindowDisplayAffinity` DRM guard, zero disk/clipboard/network export), two-step explicit opt-in (`Enabled` OFF default + explicit capture session consent), unmistakable LIVE indicators in Settings & Dynamic Core, EMA smoothing + `ThemeManager.ApplyAmbientLightingPalette` integration, bounded cleanup on Gaming/Fullscreen/Screen-Off/Hidden/Disabled/Dispose, and `AmbientLightingStudioView` (verified with synthetic frame fixtures only).
+- **Verification:** Expanded automated suite to `179 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED` (+ Pure Headless Non-UI `10 PASS, 0 FAIL`), with `0 Warnings, 0 Errors`.
+
 ## V3.0-DEV.2 (Development Preview — Unreleased)
 - **Shared Pointer Coordinator (`SharedPointerCoordinator` + `Win32MouseHookSource`):** Added a single opt-in, mouse-only (`WH_MOUSE_LL`) pointer coordinator shared across Quick Wheel (#16), Mouse Gestures (#8), Smart Corners (#3), and Spotlight Cursor (#9). Guarantees zero keylogging, zero hook/timer when disabled, fullscreen/Gaming/excluded process suppression, and non-interference with normal clicks, drags, and scrolling.
 - **Quick Wheel (#16) & Mouse Gestures (#8) End-to-End Integration & Hardening:**

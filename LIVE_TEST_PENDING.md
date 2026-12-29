@@ -2,7 +2,7 @@
 
 This document records all checks that **cannot** be honestly executed in an unattended/headless environment and **must** be verified manually in an interactive Windows 11 desktop session before claiming feature completion or stability.
 
-> Policy: Never simulate live OS acceptance as passing. Controlled synthetic/headless tests prove core logic, safety boundaries, geometry math, persistence, injected trajectories, and WPF rendering, NOT real user desktop interaction.
+> Policy: Never simulate live OS acceptance as passing. Controlled synthetic/headless tests prove core logic, safety boundaries, geometry math, persistence, injected trajectories, synthetic frame fixtures, and offscreen WPF rendering — NOT real user desktop interaction.
 
 ## Carried Over from V2.0-DEV.6 Baseline
 - [ ] **Global Hotkeys (`RegisterHotKey`)**: Normal interactive session registration/unregistration and conflict handling (sandbox returns Win32 error 5).
@@ -22,12 +22,13 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Verify zero visual drift across repeated Save -> Restore -> Undo cycles (DWM invisible border consistency).
 
 ### 2. Desktop Spaces (Feature #10)
-- [ ] Interactive switching between two Desktop Spaces changing Theme + Widget Layout + optional Window Layout smoothly without flicker or focus theft.
+- [ ] Interactive switching between two Desktop Spaces changing Theme + isolated Widget Layout + Workspace + optional Window Layout smoothly without flicker or focus theft.
+- [ ] Verify explicit **Rollback Switch** restores previous Theme, Widget Layout, and Window Layout Undo cleanly.
 - [ ] Verify disabling `EnableDesktopSpaces` leaves all existing V2 Desktop Canvas/Theme/Workspace behavior untouched.
 
-### 3. Workspace Memory Foundation (Feature #5)
-- [ ] Opt-in startup registration test on a real user session (checking reversible HKCU Run entry creation & removal; **NEVER executed during dev**).
-- [ ] Explicit post-reboot confirmation prompt flow and real allowlisted app relaunch + window placement.
+### 3. Workspace Memory (Feature #5)
+- [ ] Opt-in startup registration test on a real user session (`Win32WorkspaceStartupAdapter`: verify reversible HKCU Run `--workspace-restore-prompt` entry creation & removal; **NEVER executed during dev**).
+- [ ] Explicit post-reboot preview with per-app checkboxes + one-time consent confirmation -> verify real allowlisted app relaunch (`Win32SafeWorkspaceLauncher`), retry matching, and multi-monitor window layout placement without touching unrelated open windows.
 
 ## V3.0-DEV.2 Live Verification Items (Shared Pointer Coordinator Suite)
 
@@ -35,7 +36,7 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Verify zero `WH_MOUSE_LL` hook is installed at startup when all 4 pointer features (`QuickWheel`, `MouseGestures`, `SmartCorners`, `SpotlightCursor`) are OFF.
 - [ ] Enable 1..4 pointer features in Settings and confirm smooth zero-lag desktop cursor movement, normal left-click/drag/scroll, and normal quick right-click context menus remain completely unaffected.
 - [ ] Disable all 4 pointer features and exit app; confirm clean immediate unhook with zero lingering latency or leaked handles.
-- [ ] Confirm fullscreen exclusive/borderless games and Gaming Mode profile suppress Quick Wheel, Mouse Gestures, Smart Corners, and Spotlight Cursor reliably.
+- [ ] Confirm fullscreen exclusive/borderless games and Gaming Mode profile suppress and unhook pointer hooks reliably.
 
 ### 5. Quick Wheel (#16) & Mouse Gestures (#8) Live Session
 - [ ] Hold configured trigger (e.g. Middle button hold or Alt+Right-click) -> verify Quick Wheel appears centered at real cursor across primary, negative-origin portrait, and mixed-DPI monitors with smooth interruptible scale/fade animation and frosted surface.
@@ -54,3 +55,24 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Shake mouse rapidly on primary and secondary/mixed-DPI monitors and verify crisp non-activating click-through overlay (`Ring`, `Halo`, `SpotlightDim`) tracks the cursor smoothly without stealing focus or blocking clicks.
 - [ ] Confirm normal fast multi-monitor panning, careful positioning, scrolling, and slider dragging never cause accidental Spotlight triggers.
 - [ ] Confirm Spotlight auto-hides cleanly after configured display duration and hides immediately if disabled.
+
+## V3.0-DEV.3 Live Verification Items
+
+### 8. Gaming Mode (Feature #4)
+- [ ] Launch a real fullscreen D3D / borderless game (and a non-game fullscreen browser/video player) in a live interactive session and verify Gaming Mode activates for the game while ignoring excluded non-game fullscreen apps.
+- [ ] Verify `SharedPointerCoordinator` actually unhooks `WH_MOUSE_LL`, Visualizer/Dynamic Wallpaper/Ambient Lighting pause, and Dynamic Core hides while the game is focused, with zero process memory inspection or anti-cheat warnings.
+- [ ] Alt+Tab briefly (under exit grace period) and then exit the game cleanly -> confirm exact pre-gaming Performance mode, notification filter, pointer hooks, wallpaper, and visualizer all restore automatically.
+
+### 9. Dynamic Core 3.0 (Feature #6)
+- [ ] Rapidly hover, click expand, trigger volume wheel, and fire interactive notifications on a live monitor -> verify smooth interruptible morphs with zero stuck/overlapping layers or click interception.
+- [ ] Hover over a live interactive notification -> verify auto-dismiss pauses while hovered, clicking the action button executes the `ik4rus://` route cleanly, and moving cursor away resumes auto-dismiss.
+- [ ] Open Expanded Core and click each Quick Interaction Control chip (Spaces, Gaming Mode, Wallpaper, Notifications) in both Dark (Pistachio) and Light (Porcelain) themes.
+
+### 10. Dynamic Wallpaper (Feature #2)
+- [ ] Enable explicit opt-in on a selected monitor in Wallpaper Studio with `DynamicProcedural` (`AuroraFlow`, `SolarHorizon`, `AmbientParticles`, `TopographicWave`, `WeatherAtmosphere`) -> verify lightweight smooth animation behind desktop icons (`DesktopLayerHost`), proper FPS cap, cursor reactivity, instant pause on fullscreen/Gaming/lock, static single frame under Reduced Motion, and clean restoration of native Windows wallpaper on Restore or app exit.
+
+### 11. Ambient Lighting (Feature #13)
+- [ ] Verify Ambient Lighting stays completely OFF at startup with zero screen sampling.
+- [ ] Enable `EnableAmbientLighting`, select a target monitor, and click explicit **Start Capture Session** -> verify unmistakable `● LIVE CAPTURE` badge in Settings and `AMBIENT · ...` live indicator pill with Stop button on Dynamic Core, and smooth low-rate palette shifts matching non-personal test colors on the target monitor.
+- [ ] Open a DRM/protected window (e.g., `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` or protected media player) on the target monitor -> verify Ambient Lighting immediately skips capture, increments DRM skip count, and clears transient palette.
+- [ ] Enter Gaming Mode / fullscreen / lock screen / click Stop -> verify immediate resource cleanup and smooth revert to the user's selected theme.

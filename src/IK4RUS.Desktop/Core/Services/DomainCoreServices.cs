@@ -32,6 +32,7 @@ public sealed record PerformancePolicySnapshot(
     public bool ShouldPauseVisualizer => IsGamingSuppressionActive || IsScreenOffOrLocked || IsFullscreenSuppressionActive;
     public bool ShouldPauseWidgets => IsGamingSuppressionActive || IsScreenOffOrLocked;
     public bool ShouldPauseWallpaper => PauseVideoWallpaper || IsGamingSuppressionActive || IsScreenOffOrLocked || IsFullscreenSuppressionActive;
+    public bool ShouldPauseAmbientLighting => IsGamingSuppressionActive || IsScreenOffOrLocked || IsFullscreenSuppressionActive;
 }
 
 /// <summary>
@@ -1211,7 +1212,8 @@ public enum WallpaperKind
     Video,
     AnimatedGif,
     Slideshow,
-    TimeOfDay
+    TimeOfDay,
+    DynamicProcedural
 }
 
 public sealed class MonitorWallpaperConfig
@@ -1227,6 +1229,11 @@ public sealed class MonitorWallpaperConfig
     public int SlideshowIntervalSeconds { get; set; } = 60;
     public bool SlideshowShuffle { get; set; }
     public bool EnableWallpaperSync { get; set; }
+    public string DynamicSceneId { get; set; } = "AuroraFlow"; // AuroraFlow | SolarHorizon | AmbientParticles | TopographicWave | WeatherAtmosphere
+    public bool DynamicUseWeatherCache { get; set; } = true;
+    public string DynamicWeatherCity { get; set; } = "İstanbul";
+    public bool DynamicPointerInteractive { get; set; } = true;
+    public bool DynamicReducedMotionStatic { get; set; } = false;
     public Dictionary<string, string> TimeOfDayPaths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public MonitorWallpaperConfig Clone() => new()
@@ -1242,6 +1249,11 @@ public sealed class MonitorWallpaperConfig
         SlideshowIntervalSeconds = SlideshowIntervalSeconds,
         SlideshowShuffle = SlideshowShuffle,
         EnableWallpaperSync = EnableWallpaperSync,
+        DynamicSceneId = DynamicSceneId,
+        DynamicUseWeatherCache = DynamicUseWeatherCache,
+        DynamicWeatherCity = DynamicWeatherCity,
+        DynamicPointerInteractive = DynamicPointerInteractive,
+        DynamicReducedMotionStatic = DynamicReducedMotionStatic,
         TimeOfDayPaths = new Dictionary<string, string>(TimeOfDayPaths ?? [], StringComparer.OrdinalIgnoreCase)
     };
 }

@@ -369,6 +369,14 @@ internal static class Program
         Run("V3.0.8 SpotlightCursorShakeAntiFalseTriggersAndClickThroughOverlay: 100%/150% DPI shake detect, 6 anti-false-trigger guards, timeout & click-through non-activating overlay render", () => V3Tests.TestV308SpotlightCursorShakeAntiFalseTriggersAndClickThroughOverlay(EnsureWpfApplicationResources));
         Run("V3.0.9 Dev2SettingsStudioPersistenceLocalizationAndCommandSpace: OFF defaults, lazy hub, Studio CRUD/safety/icons/blur, TR/EN & > wheel/> corner/> spotlight routes", () => V3Tests.TestV309Dev2SettingsStudioPersistenceLocalizationAndCommandSpace(EnsureWpfApplicationResources));
 
+        // V3.0-DEV.3 Verification Suite (Workspace Memory full restore, Desktop Spaces rollback, Gaming Mode, Dynamic Core 3.0, Dynamic Wallpaper, Ambient Lighting synthetic fixtures ONLY!)
+        Run("V3.0.10 WorkspaceMemorySessionRestoreConsentRetriesAndLayoutPlacement: restart-safe reload, one-time per-app consent token, replay reject, bounded retries & DPI layout restore", V3Tests.TestV3010WorkspaceMemorySessionRestoreConsentRetriesAndLayoutPlacement);
+        Run("V3.0.11 DesktopSpacesIsolationBindingsTransactionalRollbackAndReload: isolated widget layouts, theme/workspace/wallpaper bindings, rollbackOnFailure, explicit rollback & lock safety", V3Tests.TestV3011DesktopSpacesIsolationBindingsTransactionalRollbackAndReload);
+        Run("V3.0.12 GamingModeClassificationReversibleEffectsAndSharedSuspension: OFF default, allowlist/excluded classification, grace period & reversible pointer/visualizer/wallpaper/ambient suspension", V3Tests.TestV3012GamingModeClassificationReversibleEffectsAndSharedSuspension);
+        Run("V3.0.13 DynamicCore3InterruptibleTransitionsRichNotificationsAndQuickControls: rapid morph interruptions, rich action/progress/hover-pause/preempt notifications, quick controls & offscreen render", () => V3Tests.TestV3013DynamicCore3InterruptibleTransitionsRichNotificationsAndQuickControls(EnsureWpfApplicationResources));
+        Run("V3.0.14 DynamicWallpaperProceduralTimeWeatherRenderBoundsPauseAndReducedMotion: opt-in gate, cached weather+time scenes, distinct WPF pixel render, Eco FPS cap, pause & reduced-motion static", () => V3Tests.TestV3014DynamicWallpaperProceduralTimeWeatherRenderBoundsPauseAndReducedMotion(EnsureWpfApplicationResources));
+        Run("V3.0.15 AmbientLightingSyntheticProtectedContentCleanupAndDev3Ui: two-step opt-in, synthetic frames, DRM skip, Gaming/Fullscreen/Hidden cleanup, DEV.3 Settings/TR-EN & Command Space routes", () => V3Tests.TestV3015AmbientLightingSyntheticProtectedContentCleanupAndDev3Ui(EnsureWpfApplicationResources));
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();
@@ -1424,7 +1432,7 @@ internal static class Program
     private static void TestStage1AssemblyVersionMetadata()
     {
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.2", $"Expected DisplayVersion 'V3.0-DEV.2', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.3", $"Expected DisplayVersion 'V3.0-DEV.3', got '{AppVersionInfo.DisplayVersion}'");
         Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
@@ -2199,7 +2207,7 @@ internal static class Program
     {
         EnsureWpfApplicationResources();
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.2", $"Expected V3.0-DEV.2, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.3", $"Expected V3.0-DEV.3, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10677,9 +10685,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V3.0-DEV.2 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.2", StringComparison.OrdinalIgnoreCase),
-                $"Expected V3.0-DEV.2 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.3 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.3", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.3 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

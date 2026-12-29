@@ -3,10 +3,12 @@ using System.Windows;
 using System.Windows.Threading;
 using IK4RUS.Desktop.Animation;
 using IK4RUS.Desktop.Core;
+using IK4RUS.Desktop.Core.Ambient;
 using IK4RUS.Desktop.Core.Audio;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Clipboard;
 using IK4RUS.Desktop.Core.Corners;
+using IK4RUS.Desktop.Core.Gaming;
 using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.AppDock;
 using IK4RUS.Desktop.Core.Focus;
@@ -114,6 +116,13 @@ public partial class App : System.Windows.Application
     private SharedPointerCoordinator? _pointerCoordinator;
     private QuickWheelOverlayWindow? _quickWheelOverlayWindow;
     private SpotlightCursorOverlayWindow? _spotlightCursorOverlayWindow;
+
+    // V3.0-DEV.3 Opt-in Gaming Mode foreground monitor & Ambient Lighting low-rate sampler timer (ZERO timers while OFF)
+    private DispatcherTimer? _gamingModeMonitorTimer;
+    private Win32GamingForegroundProbe? _gamingForegroundProbe;
+    private DispatcherTimer? _ambientSampleTimer;
+    private bool _gamingEventsWired;
+    private bool _ambientEventsWired;
 
     // Idle heavy-probe release timer (releases native ADL2/PDH handles after 60s of System Monitor inactivity)
     private DispatcherTimer? _sysMonIdleReleaseTimer;
@@ -492,7 +501,11 @@ public partial class App : System.Windows.Application
         {
             Dispatcher.BeginInvoke(() => ApplySmartProfile(profile));
         };
-        _wallpaperHostManager = new WallpaperHostManager(_serviceHub.WallpaperStudio, _monitorService);
+        _wallpaperHostManager = new WallpaperHostManager(_serviceHub.WallpaperStudio, _monitorService, _serviceHub.Weather);
+        _dynamicCoreWindow.NotificationActionRequested += uri => RouteInternalCommand(uri);
+        _dynamicCoreWindow.QuickControlInvoked += uri => RouteInternalCommand(uri);
+        _dynamicCoreWindow.AmbientStopRequested += () => RouteInternalCommand("ik4rus://ambient/stop");
+        RegisterDefaultDynamicCoreQuickControls();
         _windowsIntegration = new WindowsIntegrationCoordinator(_serviceHub);
         _windowsIntegration.AttachSystemEvents();
         _serviceHub.FocusOrchestrator.WorkspaceActivationCallback = wsId =>
@@ -1717,6 +1730,9 @@ public partial class App : System.Windows.Application
 
             // V3.0-DEV.2 Shared Pointer Suite (Quick Wheel #16, Mouse Gestures #8, Smart Corners #3, Spotlight Cursor #9)
             ConfigureV3PointerSuite(s);
+
+            // V3.0-DEV.3 Gaming Mode (#4) & Ambient Lighting (#13) — strict opt-in OFF default (zero timers when disabled)
+            ConfigureV3Dev3Services(s);
         }
         _workspacesWindow?.ApplyPanelOpacity(s.PanelOpacity);
         if (!s.EnableWorkspacesModule && _workspacesWindow is { IsWorkspacesOpen: true })
@@ -1935,6 +1951,57 @@ public partial class App : System.Windows.Application
                 : (loc.IsTurkish ? $"Düzen geri alındı · {res.AppliedCount}/{res.PlannedCount}" : $"Layout undo · {res.AppliedCount}/{res.PlannedCount}");
             _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
             return (res.Enabled, msg);
+        }
+
+        if (path == "space/rollback" && _serviceHub is not null && _settingsStore is not null)
+        {
+            var res = _serviceHub.DesktopSpaces.RollbackLastSwitch(
+                applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                undoWindowLayout: () => _serviceHub.DesktopLayoutMemory.UndoLastRestore());
+            if (res.Success)
+            {
+                _settingsStore.Update(st => st.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                string msg = loc.IsTurkish
+                    ? $"Alan geçişi geri alındı · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}"
+                    : $"Space rollback · {_serviceHub.DesktopSpaces.GetActiveSpace().Name}";
+                _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+                return (true, msg);
+            }
+            return (false, res.Warnings.FirstOrDefault() ?? "No switch to roll back");
+        }
+
+        if (path == "gaming/toggle" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_settingsStore.Current.EnableGamingMode)
+            {
+                OpenSettings("performance");
+                return (true, loc.IsTurkish ? "Oyun Modu kapalı — ayarlar açıldı" : "Gaming Mode disabled — opened settings");
+            }
+            var status = _serviceHub.GamingMode.IsGamingActive
+                ? _serviceHub.GamingMode.DeactivateManual()
+                : _serviceHub.GamingMode.ActivateManual();
+            string msg = status.IsGamingActive
+                ? (loc.IsTurkish ? "Oyun Modu etkinleştirildi" : "Gaming Mode activated")
+                : (loc.IsTurkish ? "Oyun Modu kapatıldı (önceki durum geri yüklendi)" : "Gaming Mode deactivated (previous state restored)");
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.ProfileSwitched, CoreNotificationPriority.Normal);
+            return (true, msg);
+        }
+
+        if (path == "ambient/stop" && _serviceHub is not null)
+        {
+            if (_serviceHub.HasCreatedAmbientLighting)
+            {
+                _serviceHub.AmbientLighting.StopCaptureSession("StoppedByCommand");
+                _ambientSampleTimer?.Stop();
+                ThemeManager.Instance.ApplyAmbientLightingPalette(null);
+                _dynamicCoreWindow?.UpdateAmbientLightingContext(false);
+                _dynamicCoreWindow?.ApplyScopedAlbumPalette(null, AlbumSyncScope.Off);
+                string msg = loc.IsTurkish ? "Ortam aydınlatması durduruldu" : "Ambient Lighting stopped";
+                _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.ThemeChanged, CoreNotificationPriority.Normal);
+                return (true, msg);
+            }
+            return (true, loc.IsTurkish ? "Ortam aydınlatması zaten kapalı" : "Ambient Lighting is already off");
         }
 
         if (path == "space/previous" && _serviceHub is not null && _settingsStore is not null)
@@ -2455,7 +2522,8 @@ public partial class App : System.Windows.Application
             var env = new Win32PointerEnvironmentProvider(
                 _monitorService,
                 _focusGuard,
-                () => string.Equals(_serviceHub.Profiles.ActiveProfile.Id, "gaming", StringComparison.OrdinalIgnoreCase));
+                () => string.Equals(_serviceHub.Profiles.ActiveProfile.Id, "gaming", StringComparison.OrdinalIgnoreCase) ||
+                      (_serviceHub.HasCreatedGamingMode && _serviceHub.GamingMode.IsGamingActive));
             var bridge = new AppPointerActionBridge(this);
             var safeAppUrl = new Win32SafeAppAndUrlAdapter();
             var executor = new ValidatedPointerActionExecutor(
@@ -2499,6 +2567,186 @@ public partial class App : System.Windows.Application
         }
 
         _pointerCoordinator.RefreshHookState();
+    }
+
+    private void RegisterDefaultDynamicCoreQuickControls()
+    {
+        if (_dynamicCoreWindow is null) return;
+        _dynamicCoreWindow.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+        {
+            Id = "spaces",
+            LabelTr = "Alanlar",
+            LabelEn = "Spaces",
+            ActionUri = "ik4rus://settings/workspaces",
+            Order = 1
+        });
+        _dynamicCoreWindow.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+        {
+            Id = "gaming",
+            LabelTr = "Oyun Modu",
+            LabelEn = "Gaming Mode",
+            ActionUri = "ik4rus://gaming/toggle",
+            Order = 2
+        });
+        _dynamicCoreWindow.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+        {
+            Id = "wallpaper",
+            LabelTr = "Duvar Kâğıdı",
+            LabelEn = "Wallpaper",
+            ActionUri = "ik4rus://settings/appearance",
+            Order = 3
+        });
+        _dynamicCoreWindow.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+        {
+            Id = "notifications",
+            LabelTr = "Bildirimler",
+            LabelEn = "Notifications",
+            ActionUri = "ik4rus://notifications",
+            Order = 4
+        });
+    }
+
+    private void ConfigureV3Dev3Services(AppSettings s)
+    {
+        if (_serviceHub is null || _monitorService is null || _focusGuard is null) return;
+
+        // 1. Gaming Mode (#4): zero foreground polling when disabled or ManualOnly
+        if (s.EnableGamingMode)
+        {
+            var gm = _serviceHub.GamingMode;
+            if (!_gamingEventsWired)
+            {
+                _gamingEventsWired = true;
+                gm.StateChanged += st =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        _pointerCoordinator?.SetGamingSuspended(st.PointerHooksSuspended);
+                        _dynamicCoreWindow?.SetGamingProfileSuppressed(st.DynamicCoreHidden);
+                        _dynamicCoreWindow?.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
+                        {
+                            Id = "gaming",
+                            LabelTr = st.IsGamingActive ? "Oyun Modu (Aktif)" : "Oyun Modu",
+                            LabelEn = st.IsGamingActive ? "Gaming (Active)" : "Gaming Mode",
+                            ActionUri = "ik4rus://gaming/toggle",
+                            IsActive = st.IsGamingActive,
+                            Order = 2
+                        });
+                        SyncLoopbackActiveState();
+                        SyncExtendedStripContextFeed();
+                    });
+                };
+            }
+
+            gm.SetEnabled(true);
+            var gmCfg = gm.GetConfig();
+            bool needsForegroundMonitor = gmCfg.DetectionMode != GamingDetectionMode.ManualOnly;
+            if (needsForegroundMonitor)
+            {
+                _gamingForegroundProbe ??= new Win32GamingForegroundProbe(_monitorService, _focusGuard);
+                if (_gamingModeMonitorTimer is null)
+                {
+                    _gamingModeMonitorTimer = new DispatcherTimer(DispatcherPriority.Background)
+                    {
+                        Interval = TimeSpan.FromSeconds(2)
+                    };
+                    _gamingModeMonitorTimer.Tick += (_, _) =>
+                    {
+                        if (_serviceHub?.HasCreatedGamingMode == true && _serviceHub.GamingMode.IsEnabled && _gamingForegroundProbe is not null)
+                        {
+                            _serviceHub.GamingMode.EvaluateForeground(_gamingForegroundProbe.ProbeForeground());
+                        }
+                    };
+                }
+                if (!_gamingModeMonitorTimer.IsEnabled)
+                    _gamingModeMonitorTimer.Start();
+            }
+            else
+            {
+                _gamingModeMonitorTimer?.Stop();
+            }
+        }
+        else
+        {
+            _gamingModeMonitorTimer?.Stop();
+            if (_serviceHub.HasCreatedGamingMode)
+            {
+                _serviceHub.GamingMode.SetEnabled(false);
+                _pointerCoordinator?.SetGamingSuspended(false);
+            }
+        }
+
+        // 2. Ambient Lighting (#13): NEVER auto-starts capture! Only wires indicator/timer when user explicitly started a session.
+        if (s.EnableAmbientLighting || _serviceHub.HasCreatedAmbientLighting)
+        {
+            var amb = _serviceHub.AmbientLighting;
+            if (!_ambientEventsWired)
+            {
+                _ambientEventsWired = true;
+                amb.ActiveIndicatorChanged += (active, monLabel) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        _dynamicCoreWindow?.UpdateAmbientLightingContext(active, monLabel);
+                        if (active)
+                        {
+                            if (_ambientSampleTimer is null)
+                            {
+                                _ambientSampleTimer = new DispatcherTimer(DispatcherPriority.Background)
+                                {
+                                    Interval = amb.SampleInterval
+                                };
+                                _ambientSampleTimer.Tick += (_, _) =>
+                                {
+                                    if (_serviceHub?.HasCreatedAmbientLighting == true && _serviceHub.AmbientLighting.IsCaptureSessionActive)
+                                        _serviceHub.AmbientLighting.SampleOnce();
+                                    else
+                                        _ambientSampleTimer?.Stop();
+                                };
+                            }
+                            _ambientSampleTimer.Interval = amb.SampleInterval;
+                            if (!_ambientSampleTimer.IsEnabled)
+                                _ambientSampleTimer.Start();
+                        }
+                        else
+                        {
+                            _ambientSampleTimer?.Stop();
+                            ThemeManager.Instance.ApplyAmbientLightingPalette(null);
+                            if (amb.GetConfig().Scope == AmbientLightingScope.DynamicCore)
+                                _dynamicCoreWindow?.ApplyScopedAlbumPalette(null, AlbumSyncScope.Off);
+                        }
+                    });
+                };
+                amb.SnapshotUpdated += snap =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        var scope = amb.GetConfig().Scope;
+                        if (snap.Status == AmbientLightingStatus.Active && snap.DerivedPalette is not null)
+                        {
+                            if (scope == AmbientLightingScope.WholeApp)
+                                ThemeManager.Instance.ApplyAmbientLightingPalette(snap.DerivedPalette, transitionMs: 360);
+                            else if (scope == AmbientLightingScope.DynamicCore)
+                                _dynamicCoreWindow?.ApplyScopedAlbumPalette(snap.DerivedPalette, AlbumSyncScope.DynamicCore);
+                        }
+                        else
+                        {
+                            ThemeManager.Instance.ApplyAmbientLightingPalette(null, transitionMs: 260);
+                            if (scope == AmbientLightingScope.DynamicCore)
+                                _dynamicCoreWindow?.ApplyScopedAlbumPalette(null, AlbumSyncScope.Off);
+                        }
+                    });
+                };
+            }
+
+            if (!s.EnableAmbientLighting)
+            {
+                _ambientSampleTimer?.Stop();
+                amb.SetEnabled(false);
+                ThemeManager.Instance.ApplyAmbientLightingPalette(null);
+                _dynamicCoreWindow?.UpdateAmbientLightingContext(false);
+            }
+        }
     }
 
     private sealed class AppPointerActionBridge(App app) : IIk4rusCommandAdapter, IMediaActionAdapter
@@ -2621,6 +2869,8 @@ public partial class App : System.Windows.Application
         _extendedStripTelemetrySub = null;
         _periodicScheduleTimer?.Stop();
         _profileTriggerTimer?.Stop();
+        _gamingModeMonitorTimer?.Stop();
+        _ambientSampleTimer?.Stop();
         _systemMonitorView?.SetPollingActive(false);
         _systemMonitorView?.Dispose();
         _systemMonitorView = null;
@@ -2683,6 +2933,8 @@ public partial class App : System.Windows.Application
         _extendedStripTelemetrySub = null;
         _periodicScheduleTimer?.Stop();
         _profileTriggerTimer?.Stop();
+        _gamingModeMonitorTimer?.Stop();
+        _ambientSampleTimer?.Stop();
         _dynamicCoreMediaSub?.Dispose();
         _dynamicCoreMediaSub = null;
         _dynamicCoreSpectrumSub?.Dispose();
