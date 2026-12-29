@@ -797,7 +797,7 @@ public partial class CommandSpaceWindow : Window
             return;
         }
 
-        if (e.Key == Key.D && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.command_space.favorite", e.Key, e.SystemKey, Keyboard.Modifiers, _settingsStore.Current))
         {
             e.Handled = true;
             if (_vm.SelectedItem is { } selected && selected.CanPin)
@@ -810,7 +810,7 @@ public partial class CommandSpaceWindow : Window
             return;
         }
 
-        if (e.Key == Key.C && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.command_space.copy_path", e.Key, e.SystemKey, Keyboard.Modifiers, _settingsStore.Current))
         {
             if (_vm.SelectedItem is { } selected)
             {
@@ -820,7 +820,7 @@ public partial class CommandSpaceWindow : Window
             return;
         }
 
-        if (e.Key == Key.O && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.command_space.open_folder", e.Key, e.SystemKey, Keyboard.Modifiers, _settingsStore.Current))
         {
             if (_vm.SelectedItem is { } selected)
             {

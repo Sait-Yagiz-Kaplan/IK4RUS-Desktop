@@ -9,11 +9,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>IK4RUS-Verify</AssemblyName>
     <RootNamespace>IK4RUS.Verify</RootNamespace>
-    <Version>3.0.0-dev.7</Version>
+    <Version>3.0.0-dev.8</Version>
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
     <FileVersion>3.0.0.0</FileVersion>
     <Product>IK4RUS Desktop Verification Tool</Product>
-    <Description>Standalone read-only normal-session verification tool for IK4RUS Desktop V3.0-DEV.7</Description>
+    <Description>Standalone read-only normal-session verification tool for IK4RUS Desktop V3.0-DEV.8</Description>
     <Deterministic>true</Deterministic>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))=/ik4rus-v3</PathMap>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

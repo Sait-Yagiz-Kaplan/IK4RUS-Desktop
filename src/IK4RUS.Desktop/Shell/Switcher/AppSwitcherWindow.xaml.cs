@@ -677,25 +677,27 @@ public partial class AppSwitcherWindow : Window
             e.Handled = true;
             ExecuteFocusSelected();
         }
-        else if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.switcher.toggle_maximize", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             e.Handled = true;
-            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
-                ExecuteToggleMaximizeSelected();
-            else
-                ExecuteMoveToNextMonitorSelected();
+            ExecuteToggleMaximizeSelected();
         }
-        else if (e.Key == Key.N && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.switcher.move_monitor", e.Key, e.SystemKey, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            ExecuteMoveToNextMonitorSelected();
+        }
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.switcher.minimize", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             e.Handled = true;
             ExecuteMinimizeSelected();
         }
-        else if (e.Key == Key.P && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.switcher.pin_pip", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             e.Handled = true;
             ExecutePinToPipSelected();
         }
-        else if (e.Key == Key.Delete || (e.Key == Key.W && (Keyboard.Modifiers & ModifierKeys.Control) != 0))
+        else if (e.Key == Key.Delete || IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.switcher.close_window", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             e.Handled = true;
             ExecuteCloseSelected();

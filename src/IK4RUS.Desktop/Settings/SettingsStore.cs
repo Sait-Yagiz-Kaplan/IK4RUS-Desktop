@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using IK4RUS.Desktop.Core.Hotkeys;
 using IK4RUS.Desktop.Core.Services;
 using IK4RUS.Desktop.Localization;
 
@@ -127,6 +128,7 @@ public sealed class SettingsStore
 
                         NormalizeBounds(loaded);
                         Current = loaded;
+                        LocalShortcutRuntime.SyncFromSettings(Current);
                         if (isMigration)
                         {
                             MigratedFromPath = sourceToLoad;
@@ -142,6 +144,7 @@ public sealed class SettingsStore
             }
 
             Current = CreateDefaultSettings();
+            LocalShortcutRuntime.SyncFromSettings(Current);
             SaveInternal(Current);
             return Current;
         }
@@ -195,6 +198,7 @@ public sealed class SettingsStore
             mutator(Current);
             Current.Language = LocalizationService.NormalizeLanguage(Current.Language);
             NormalizeBounds(Current);
+            LocalShortcutRuntime.SyncFromSettings(Current);
             SaveInternal(Current);
         }
         SettingsChanged?.Invoke();
@@ -230,13 +234,34 @@ public sealed class SettingsStore
             s.BackdropMonitorScope = "ActiveMonitor";
         }
 
+        s.DisabledGlobalShortcutIds = s.DisabledGlobalShortcutIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(s.DisabledGlobalShortcutIds.Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
+        s.ClearedGlobalShortcutIds = s.ClearedGlobalShortcutIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(s.ClearedGlobalShortcutIds.Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
+        s.LocalShortcutOverrides = s.LocalShortcutOverrides is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(
+                s.LocalShortcutOverrides.Where(kv => !string.IsNullOrWhiteSpace(kv.Key)),
+                StringComparer.OrdinalIgnoreCase);
+        s.DisabledLocalShortcutIds = s.DisabledLocalShortcutIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(s.DisabledLocalShortcutIds.Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
+        s.ClearedLocalShortcutIds = s.ClearedLocalShortcutIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(s.ClearedLocalShortcutIds.Where(x => !string.IsNullOrWhiteSpace(x)), StringComparer.OrdinalIgnoreCase);
+
         if (string.IsNullOrWhiteSpace(s.AccentPreset)) s.AccentPreset = "Pistachio";
         if (string.IsNullOrWhiteSpace(s.CustomAccentHex)) s.CustomAccentHex = "#B5F5A2";
         if (string.IsNullOrWhiteSpace(s.AnimationSpeed)) s.AnimationSpeed = "Normal";
         if (string.IsNullOrWhiteSpace(s.VisualizerMode)) s.VisualizerMode = "Bars";
         if (string.IsNullOrWhiteSpace(s.FullscreenBehavior)) s.FullscreenBehavior = s.AutoHideOnFullscreen ? "HideCompletely" : "KeepVisible";
-        if (string.IsNullOrWhiteSpace(s.ControlCenterModifiers)) s.ControlCenterModifiers = "Ctrl+Alt";
-        if (string.IsNullOrWhiteSpace(s.ControlCenterKey)) s.ControlCenterKey = "Space";
+        if (!s.ClearedGlobalShortcutIds.Contains("global.control_center"))
+        {
+            if (string.IsNullOrWhiteSpace(s.ControlCenterModifiers)) s.ControlCenterModifiers = "Ctrl+Alt";
+            if (string.IsNullOrWhiteSpace(s.ControlCenterKey)) s.ControlCenterKey = "Space";
+        }
         if (string.IsNullOrWhiteSpace(s.SelectedThemeId)) s.SelectedThemeId = "pistachio";
         if (string.IsNullOrWhiteSpace(s.AlbumSyncScope)) s.AlbumSyncScope = s.UseAlbumAccentColor ? "MusicPlayerOnly" : "Off";
         if (string.IsNullOrWhiteSpace(s.DynamicCoreSizePreset)) s.DynamicCoreSizePreset = "Normal";
@@ -244,12 +269,21 @@ public sealed class SettingsStore
         s.DynamicCoreHoverDelayMs = Math.Clamp(s.DynamicCoreHoverDelayMs, 0, 600);
         if (string.IsNullOrWhiteSpace(s.ShelfEdge)) s.ShelfEdge = "Right";
         s.ShelfEdgeByMonitor ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(s.ShelfModifiers)) s.ShelfModifiers = "Alt+Shift";
-        if (string.IsNullOrWhiteSpace(s.ShelfKey)) s.ShelfKey = "S";
-        if (string.IsNullOrWhiteSpace(s.ClipboardModifiers)) s.ClipboardModifiers = "Alt";
-        if (string.IsNullOrWhiteSpace(s.ClipboardKey)) s.ClipboardKey = "V";
-        if (string.IsNullOrWhiteSpace(s.WorkspacesModifiers)) s.WorkspacesModifiers = "Alt+Shift";
-        if (string.IsNullOrWhiteSpace(s.WorkspacesKey)) s.WorkspacesKey = "W";
+        if (!s.ClearedGlobalShortcutIds.Contains("global.shelf"))
+        {
+            if (string.IsNullOrWhiteSpace(s.ShelfModifiers)) s.ShelfModifiers = "Alt+Shift";
+            if (string.IsNullOrWhiteSpace(s.ShelfKey)) s.ShelfKey = "S";
+        }
+        if (!s.ClearedGlobalShortcutIds.Contains("global.clipboard"))
+        {
+            if (string.IsNullOrWhiteSpace(s.ClipboardModifiers)) s.ClipboardModifiers = "Alt";
+            if (string.IsNullOrWhiteSpace(s.ClipboardKey)) s.ClipboardKey = "V";
+        }
+        if (!s.ClearedGlobalShortcutIds.Contains("global.workspaces"))
+        {
+            if (string.IsNullOrWhiteSpace(s.WorkspacesModifiers)) s.WorkspacesModifiers = "Alt+Shift";
+            if (string.IsNullOrWhiteSpace(s.WorkspacesKey)) s.WorkspacesKey = "W";
+        }
         s.ClipboardMaxItems = Math.Clamp(s.ClipboardMaxItems <= 0 ? 80 : s.ClipboardMaxItems, 10, 500);
         s.ClipboardRetentionDays = Math.Clamp(s.ClipboardRetentionDays <= 0 ? 7 : s.ClipboardRetentionDays, 1, 90);
         s.ClipboardExcludedApps ??= ["KeePass", "KeePassXC", "1Password", "Bitwarden", "Dashlane", "LastPass", "Enpass"];
@@ -261,8 +295,11 @@ public sealed class SettingsStore
         if (string.IsNullOrWhiteSpace(s.ActiveProfileId)) s.ActiveProfileId = "desktop";
         if (string.IsNullOrWhiteSpace(s.ActiveLayoutId)) s.ActiveLayoutId = "default";
         s.CanvasGridStepDip = s.CanvasGridStepDip is 4 or 8 or 16 or 24 ? s.CanvasGridStepDip : 8;
-        if (string.IsNullOrWhiteSpace(s.CanvasEditModifiers)) s.CanvasEditModifiers = "Alt+Shift";
-        if (string.IsNullOrWhiteSpace(s.CanvasEditKey)) s.CanvasEditKey = "E";
+        if (!s.ClearedGlobalShortcutIds.Contains("global.canvas_edit"))
+        {
+            if (string.IsNullOrWhiteSpace(s.CanvasEditModifiers)) s.CanvasEditModifiers = "Alt+Shift";
+            if (string.IsNullOrWhiteSpace(s.CanvasEditKey)) s.CanvasEditKey = "E";
+        }
 
         // V3.0 schema v8 bounds
         if (string.IsNullOrWhiteSpace(s.ActiveDesktopSpaceId)) s.ActiveDesktopSpaceId = "main";

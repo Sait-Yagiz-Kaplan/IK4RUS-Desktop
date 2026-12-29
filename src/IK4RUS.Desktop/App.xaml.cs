@@ -120,6 +120,9 @@ public partial class App : System.Windows.Application
     private QuickWheelOverlayWindow? _quickWheelOverlayWindow;
     private SpotlightCursorOverlayWindow? _spotlightCursorOverlayWindow;
 
+    // V3.0-DEV.8 Event-driven runtime global hotkey suppression coordinator (releases own Win32 hotkeys on focus/gaming change; zero polling/keyboard hook)
+    private RuntimeShortcutSuppressionCoordinator? _shortcutSuppressionCoordinator;
+
     // V3.0-DEV.3 Opt-in Gaming Mode foreground monitor & Ambient Lighting low-rate sampler timer (ZERO timers while OFF)
     private DispatcherTimer? _gamingModeMonitorTimer;
     private Win32GamingForegroundProbe? _gamingForegroundProbe;
@@ -1576,7 +1579,9 @@ public partial class App : System.Windows.Application
         MotionEngine.AnimationSpeedScale = ThemeEngine.ResolveAnimationSpeedScale(s.AnimationSpeed);
 
         bool IsSlotActive(string slotId, bool moduleEnabled) =>
-            moduleEnabled && !(s.DisabledGlobalShortcutIds?.Contains(slotId) == true);
+            moduleEnabled &&
+            !(s.DisabledGlobalShortcutIds?.Contains(slotId) == true) &&
+            !(s.ClearedGlobalShortcutIds?.Contains(slotId) == true);
 
         var cmdStatus = _hotkeyService.RegisterCommandSpaceHotkey(
             new HotkeyBinding(s.CommandSpaceModifiers, s.CommandSpaceKey),
@@ -1813,6 +1818,9 @@ public partial class App : System.Windows.Application
 
             // V3.0-DEV.5 Automation Studio (#14) & Performance Overlay (#15) — strict opt-in OFF default (lazy, zero polling when disabled)
             ConfigureV3Dev5Services(s);
+
+            // V3.0-DEV.8 Event-driven runtime per-app & Gaming Mode global hotkey release/restore coordinator
+            ConfigureV3Dev8ShortcutSuppression(s);
         }
         _workspacesWindow?.ApplyPanelOpacity(s.PanelOpacity);
         if (!s.EnableWorkspacesModule && _workspacesWindow is { IsWorkspacesOpen: true })
@@ -2751,7 +2759,10 @@ public partial class App : System.Windows.Application
                 _serviceHub.SmartCorners,
                 _serviceHub.SpotlightCursor,
                 executor,
-                Dispatcher);
+                Dispatcher,
+                isAppPointerSuppressed: proc =>
+                    _serviceHub.HasCreatedShortcutAppRules &&
+                    _serviceHub.ShortcutAppRules.ShouldSuspendPointerTriggers(proc, out _));
 
             _pointerCoordinator.QuickWheelSessionOpened += mon =>
             {
@@ -2832,6 +2843,7 @@ public partial class App : System.Windows.Application
                     Dispatcher.BeginInvoke(() =>
                     {
                         _pointerCoordinator?.SetGamingSuspended(st.PointerHooksSuspended);
+                        _shortcutSuppressionCoordinator?.SetGamingModeActive(st.IsGamingActive);
                         _dynamicCoreWindow?.SetGamingProfileSuppressed(st.DynamicCoreHidden);
                         _dynamicCoreWindow?.RegisterOrUpdateQuickControl(new DynamicCoreQuickControl
                         {
@@ -2883,6 +2895,7 @@ public partial class App : System.Windows.Application
             {
                 _serviceHub.GamingMode.SetEnabled(false);
                 _pointerCoordinator?.SetGamingSuspended(false);
+                _shortcutSuppressionCoordinator?.SetGamingModeActive(false);
             }
         }
 
@@ -3537,6 +3550,55 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void ConfigureV3Dev8ShortcutSuppression(AppSettings s)
+    {
+        if (_serviceHub is null || _hotkeyService is null || _settingsStore is null) return;
+
+        bool hasSavedRulesFile = File.Exists(Path.Combine(_settingsStore.DataDirectory, "shortcut_rules.json"));
+        bool needsCoordinator = _shortcutSuppressionCoordinator is not null ||
+                                _serviceHub.HasCreatedShortcutAppRules ||
+                                s.SuppressGlobalHotkeysInGamingMode ||
+                                hasSavedRulesFile;
+        if (!needsCoordinator) return;
+
+        var rules = _serviceHub.ShortcutAppRules;
+        rules.SetSuppressGlobalHotkeysInGamingMode(s.SuppressGlobalHotkeysInGamingMode);
+
+        if (_shortcutSuppressionCoordinator is null)
+        {
+            _shortcutSuppressionCoordinator = new RuntimeShortcutSuppressionCoordinator(
+                _hotkeyService,
+                rules,
+                foregroundSource: null,
+                marshalToUiThread: action =>
+                {
+                    if (Dispatcher.HasShutdownStarted) return;
+                    if (Dispatcher.CheckAccess()) action();
+                    else Dispatcher.BeginInvoke(action);
+                });
+            _shortcutSuppressionCoordinator.SlotRestoreFailed += (slotId, status) =>
+            {
+                bool tr = LocalizationService.Instance.IsTurkish;
+                string msg = tr
+                    ? $"Kısayol geri yüklenemedi ({status.Requested.DisplayLabel}) · başka uygulama kullanıyor olabilir"
+                    : $"Could not restore shortcut ({status.Requested.DisplayLabel}) · may be occupied by another app";
+                _dynamicCoreWindow?.ShowOperationNotification(msg);
+            };
+            _shortcutSuppressionCoordinator.AppBoundProfileChanged += (_, boundProfileId) =>
+            {
+                if (_serviceHub is null) return;
+                if (!string.IsNullOrWhiteSpace(boundProfileId))
+                    _serviceHub.Profiles.TryActivateAutomatic(boundProfileId, DateTime.UtcNow, allowLowerPriorityTransition: true);
+                else
+                    _serviceHub.Profiles.RestoreAfterAutomaticTrigger();
+            };
+        }
+
+        bool gamingActive = _serviceHub.HasCreatedGamingMode && _serviceHub.GamingMode.IsGamingActive;
+        _shortcutSuppressionCoordinator.SetGamingModeActive(gamingActive);
+        _shortcutSuppressionCoordinator.ReconcileNow();
+    }
+
     private void DispatchGlobalShortcut(string shortcutId, Action handler)
     {
         Dispatcher.BeginInvoke(() =>
@@ -3680,6 +3742,8 @@ public partial class App : System.Windows.Application
         _audioControlService?.Dispose();
         _systemMonitorService?.Dispose();
         _dynamicCoreWindow?.StopTracking();
+        _shortcutSuppressionCoordinator?.Dispose();
+        _shortcutSuppressionCoordinator = null;
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
         _controlCenterWindow?.Close();
@@ -3746,6 +3810,8 @@ public partial class App : System.Windows.Application
         _systemMonitorView?.Dispose();
         _systemMonitorView = null;
         _systemMonitorService?.Dispose();
+        _shortcutSuppressionCoordinator?.Dispose();
+        _shortcutSuppressionCoordinator = null;
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
         _shelfEdgeDragMonitor?.Dispose();

@@ -320,6 +320,10 @@ public sealed class AppSettings
 
     // V3.0-DEV.8 Central Shortcut Management & Compatibility (preserves 100% of existing DEV.7 assignments by default)
     public HashSet<string> DisabledGlobalShortcutIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> ClearedGlobalShortcutIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> LocalShortcutOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> DisabledLocalShortcutIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> ClearedLocalShortcutIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool SuppressGlobalHotkeysInGamingMode { get; set; } = false; // Strictly opt-in OFF by default
     public string ShortcutKeyboardLayoutPreference { get; set; } = "AutoDetect"; // AutoDetect | TurkishQ | TurkishF | EnglishUs
 

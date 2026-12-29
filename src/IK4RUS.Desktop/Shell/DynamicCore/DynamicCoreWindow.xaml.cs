@@ -64,6 +64,7 @@ public partial class DynamicCoreWindow : Window
     private readonly List<DynamicCoreQuickControl> _quickControls = [];
     private int _interruptedTransitionCount;
     private bool _morphInProgress;
+    private bool _isClosingOrClosed;
 
     private readonly ObservableCollection<LaunchItem> _expandedFavorites = [];
 
@@ -300,8 +301,19 @@ public partial class DynamicCoreWindow : Window
         ExpandedVisualizer.SetQuiet();
     }
 
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (!e.Cancel)
+        {
+            _isClosingOrClosed = true;
+            StopTracking();
+        }
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        _isClosingOrClosed = true;
         StopTracking();
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)
@@ -1256,6 +1268,7 @@ public partial class DynamicCoreWindow : Window
 
     private void OnTrackChangeToastRequested(string title, string? artist)
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
         _activeNotificationItem = null;
         NotificationCheckBadge.Visibility = Visibility.Collapsed;
         NotificationArtBadge.Visibility = Visibility.Visible;
@@ -1277,6 +1290,8 @@ public partial class DynamicCoreWindow : Window
 
     private void OnStateMachineChanged(DynamicCoreTransitionEvent ev)
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
+
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(() => OnStateMachineChanged(ev));
@@ -1316,6 +1331,7 @@ public partial class DynamicCoreWindow : Window
 
     private void ApplyVisualState(DynamicCoreState target, bool immediate)
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
         if (_morphInProgress && !immediate)
             _interruptedTransitionCount++;
         _morphInProgress = !immediate;
@@ -1785,6 +1801,7 @@ public partial class DynamicCoreWindow : Window
 
     private void Tick()
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
         var now = DateTime.Now;
         UpdateClockDisplay(now);
 
@@ -1900,6 +1917,7 @@ public partial class DynamicCoreWindow : Window
 
     private void ShowWithoutActivating()
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
         if (!IsVisible)
         {
             Opacity = 0;
@@ -2095,6 +2113,7 @@ public partial class DynamicCoreWindow : Window
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
+        if (_isClosingOrClosed || Dispatcher.HasShutdownStarted) return;
         if (_sm.CurrentState is DynamicCoreState.Expanded or DynamicCoreState.MusicExpanded)
         {
             _sm.CollapseManual();

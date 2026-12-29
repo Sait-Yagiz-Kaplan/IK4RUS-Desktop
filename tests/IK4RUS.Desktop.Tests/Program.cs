@@ -406,6 +406,11 @@ internal static class Program
         Run("V3.0.33 SharedMouseTriggerArbitrationAndNativeInputPreservation: QuickWheel/Gesture overlap, right/middle/XButton/SmartCorners/Spotlight checks & SharedPointerCoordinator non-swallowing fixture", Dev8ShortcutTests.TestV3033SharedMouseTriggerArbitrationAndNativeInputPreservation);
         Run("V3.0.34 ShortcutAppRulesGamingModeAndStrictJsonPortability: OFF defaults, opt-in VS Code/Gaming rules, persistence, strict data-only JSON export/dry-run/approve & unsafe payload rejection", Dev8ShortcutTests.TestV3034ShortcutAppRulesGamingModeAndStrictJsonPortability);
         Run("V3.0.35 ShortcutManagerStudioUiExplicitRecordingAndSettingsIntegration: SettingsWindow hosting, explicit chord capture gate, JSON export, reset defaults & TR/EN Dark/Light compatibility", () => Dev8ShortcutTests.TestV3035ShortcutManagerStudioUiExplicitRecordingAndSettingsIntegration(EnsureWpfApplicationResources));
+        Run("V3.0.36 RuntimePerAppAndGamingHotkeyReleaseRestoreCoordinator: zero-hook default, EVENT_SYSTEM_FOREGROUND release/restore via fake registrar & real GlobalHotkeyService non-interactive probe", Dev8ShortcutTests.TestV3036RuntimePerAppAndGamingHotkeyReleaseRestoreCoordinator);
+        Run("V3.0.37 TransactionalSettingsApplyRollbackClearedPersistenceAndStrictDiNonGlobal: cleared-slot reload survival, automatic/explicit rollback, strict DI non-global export/import & SettingsWindow save/Esc guards", () => Dev8ShortcutTests.TestV3037TransactionalSettingsApplyRollbackClearedPersistenceAndStrictDiNonGlobal(EnsureWpfApplicationResources));
+        Run("V3.0.38 RealPointerCoordinatorRuntimeArbitrationNativeDragAndAppSuppression: middle-drag cancel, right-drag pass-through, left-drag+right-cancel, shared hold vs stroke arbitration, modified XButton & per-app pointer suppression", Dev8ShortcutTests.TestV3038RealPointerCoordinatorRuntimeArbitrationNativeDragAndAppSuppression);
+        Run("V3.0.39 RuntimeHookFailureOccupiedRestoreAndPerAppProfileBinding: failed SetWinEventHook safe fallback, occupied 1409 restore failure + retry, independent per-app enable/disable & Smart Profile binding", Dev8ShortcutTests.TestV3039RuntimeHookFailureOccupiedRestoreAndPerAppProfileBinding);
+        Run("V3.0.40 EditableActionableLocalBindingsPerScopeDuplicatesAndLocalizationUiAudit: 15 editable local bindings, per-scope duplicate & fixed-nav protection, full default conflict audit, lazy-init, TR/EN UI & settings search", () => Dev8ShortcutTests.TestV3040EditableActionableLocalBindingsPerScopeDuplicatesAndLocalizationUiAudit(EnsureWpfApplicationResources));
 
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
@@ -1462,7 +1467,7 @@ internal static class Program
     private static void TestStage1AssemblyVersionMetadata()
     {
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.7", $"Expected DisplayVersion 'V3.0-DEV.7', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.8", $"Expected DisplayVersion 'V3.0-DEV.8', got '{AppVersionInfo.DisplayVersion}'");
         Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
@@ -2237,7 +2242,7 @@ internal static class Program
     {
         EnsureWpfApplicationResources();
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.7", $"Expected V3.0-DEV.7, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.8", $"Expected V3.0-DEV.8, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10715,9 +10720,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V3.0-DEV.7 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.7", StringComparison.OrdinalIgnoreCase),
-                $"Expected V3.0-DEV.7 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.8 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.8", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.8 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

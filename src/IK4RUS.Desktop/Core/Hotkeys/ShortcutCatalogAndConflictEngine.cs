@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using IK4RUS.Desktop.Core.Corners;
 using IK4RUS.Desktop.Core.Gestures;
 using IK4RUS.Desktop.Core.QuickWheel;
@@ -180,8 +181,139 @@ public static class ShortcutCatalogFactory
             s => s.EnableWindowPeek)
     ];
 
+    public sealed record LocalShortcutSlot(
+        string Id,
+        string ScopeGroup,
+        string ModuleName,
+        string TitleTr,
+        string TitleEn,
+        string DefaultChord,
+        string CallSiteHint);
+
+    /// <summary>
+    /// Actionable module-local keyboard shortcuts that are editable, clearable, disableable, and resettable
+    /// per focused window scope (duplicate-checked per ScopeGroup; standard dialog-nav/a11y keys stay fixed).
+    /// </summary>
+    public static IReadOnlyList<LocalShortcutSlot> EditableLocalSlots { get; } =
+    [
+        // Command Space actionable bindings (Esc/Enter/Tab/Arrows remain fixed navigation)
+        new("local.command_space.favorite", "CommandSpace", "Command Space", "Favoriye Ekle / Çıkar", "Toggle Favorite",
+            "Ctrl+D", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs"),
+        new("local.command_space.copy_path", "CommandSpace", "Command Space", "Yolu Kopyala", "Copy Path",
+            "Ctrl+Shift+C", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs"),
+        new("local.command_space.open_folder", "CommandSpace", "Command Space", "Klasörde Aç", "Open Containing Folder",
+            "Ctrl+Shift+O", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs"),
+
+        // IK4RUS Clipboard actionable bindings (Esc/Up/Down/Enter remain fixed navigation)
+        new("local.clipboard.plain_paste", "Clipboard", "IK4RUS Clipboard", "Düz Metin Olarak Yapıştır", "Paste as Plain Text",
+            "Ctrl+Enter", "Shell/Clipboard/ClipboardWindow.xaml.cs"),
+        new("local.clipboard.send_to_shelf", "Clipboard", "IK4RUS Clipboard", "Seçili Öğeyi Shelf'e Gönder", "Send Selected to Shelf",
+            "Ctrl+Shift+S", "Shell/Clipboard/ClipboardWindow.xaml.cs"),
+
+        // App Switcher 2.0 actionable bindings (Esc/Enter/Tab/Up/Down remain fixed navigation)
+        new("local.switcher.move_monitor", "AppSwitcher", "App Switcher 2.0", "Pencereyi Sonraki Monitöre Taşı", "Move Window to Next Monitor",
+            "Ctrl+M", "Shell/Switcher/AppSwitcherWindow.xaml.cs"),
+        new("local.switcher.toggle_maximize", "AppSwitcher", "App Switcher 2.0", "Pencereyi Büyüt / Geri Yükle", "Toggle Maximize Window",
+            "Ctrl+Shift+M", "Shell/Switcher/AppSwitcherWindow.xaml.cs"),
+        new("local.switcher.minimize", "AppSwitcher", "App Switcher 2.0", "Pencereyi Simge Durumuna Küçült", "Minimize Window",
+            "Ctrl+N", "Shell/Switcher/AppSwitcherWindow.xaml.cs"),
+        new("local.switcher.pin_pip", "AppSwitcher", "App Switcher 2.0", "Universal PiP Olarak Sabitle", "Pin Window to Universal PiP",
+            "Ctrl+P", "Shell/Switcher/AppSwitcherWindow.xaml.cs"),
+        new("local.switcher.close_window", "AppSwitcher", "App Switcher 2.0", "Seçili Pencereyi Kapat", "Close Selected Window",
+            "Ctrl+W", "Shell/Switcher/AppSwitcherWindow.xaml.cs"),
+
+        // Desktop Canvas Edit Mode actionable bindings (Esc/Del/Ctrl+Z/Y/C/V remain fixed standard editor keys)
+        new("local.canvas.duplicate", "DesktopCanvas", "Desktop Canvas (Edit Mode)", "Seçili Widget'ı Çoğalt", "Duplicate Selected Widget",
+            "Ctrl+D", "Shell/DesktopCanvas/DesktopCanvasWindow.cs"),
+        new("local.canvas.group", "DesktopCanvas", "Desktop Canvas (Edit Mode)", "Widget'ları Grupla", "Group Selected Widgets",
+            "Ctrl+G", "Shell/DesktopCanvas/DesktopCanvasWindow.cs"),
+        new("local.canvas.ungroup", "DesktopCanvas", "Desktop Canvas (Edit Mode)", "Grubu Çöz", "Ungroup Selected Widgets",
+            "Ctrl+Shift+G", "Shell/DesktopCanvas/DesktopCanvasWindow.cs"),
+        new("local.canvas.distribute_h", "DesktopCanvas", "Desktop Canvas (Edit Mode)", "Yatay Eşit Dağıt", "Distribute Horizontally",
+            "Ctrl+Shift+H", "Shell/DesktopCanvas/DesktopCanvasWindow.cs"),
+        new("local.canvas.distribute_v", "DesktopCanvas", "Desktop Canvas (Edit Mode)", "Dikey Eşit Dağıt", "Distribute Vertically",
+            "Ctrl+Shift+V", "Shell/DesktopCanvas/DesktopCanvasWindow.cs")
+    ];
+
     public static GlobalShortcutSlot? FindGlobalSlot(string id) =>
         GlobalSlots.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static LocalShortcutSlot? FindLocalSlot(string id) =>
+        EditableLocalSlots.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsLocalShortcutEnabled(AppSettings settings, LocalShortcutSlot slot)
+    {
+        if (settings.DisabledLocalShortcutIds is not null && settings.DisabledLocalShortcutIds.Contains(slot.Id))
+            return false;
+        if (settings.ClearedLocalShortcutIds is not null && settings.ClearedLocalShortcutIds.Contains(slot.Id))
+            return false;
+        var chord = ResolveLocalSlotChord(settings, slot);
+        return !chord.IsEmpty;
+    }
+
+    public static ShortcutChord ResolveLocalSlotChord(AppSettings? settings, LocalShortcutSlot slot)
+    {
+        if (settings is not null)
+        {
+            if (settings.ClearedLocalShortcutIds is not null && settings.ClearedLocalShortcutIds.Contains(slot.Id))
+                return ShortcutChord.Empty;
+            if (settings.LocalShortcutOverrides is not null &&
+                settings.LocalShortcutOverrides.TryGetValue(slot.Id, out string? custom))
+            {
+                if (string.IsNullOrWhiteSpace(custom)) return ShortcutChord.Empty;
+                if (ShortcutChord.TryParseCombined(custom, out var parsedCustom)) return parsedCustom;
+            }
+        }
+        return ShortcutChord.TryParseCombined(slot.DefaultChord, out var defChord) ? defChord : ShortcutChord.Empty;
+    }
+
+    public static void SetLocalSlotBinding(AppSettings settings, string slotId, ShortcutChord chord)
+    {
+        var slot = FindLocalSlot(slotId);
+        if (slot is null) return;
+        settings.LocalShortcutOverrides ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        settings.DisabledLocalShortcutIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        settings.ClearedLocalShortcutIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (chord.IsEmpty)
+        {
+            settings.LocalShortcutOverrides.Remove(slot.Id);
+            settings.ClearedLocalShortcutIds.Add(slot.Id);
+        }
+        else
+        {
+            settings.ClearedLocalShortcutIds.Remove(slot.Id);
+            settings.DisabledLocalShortcutIds.Remove(slot.Id);
+            if (ShortcutChord.TryParseCombined(slot.DefaultChord, out var defChord) &&
+                string.Equals(defChord.NormalizedId, chord.NormalizedId, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.LocalShortcutOverrides.Remove(slot.Id);
+            }
+            else
+            {
+                settings.LocalShortcutOverrides[slot.Id] = chord.DisplayLabel;
+            }
+        }
+    }
+
+    public static void ClearLocalSlot(AppSettings settings, string slotId) =>
+        SetLocalSlotBinding(settings, slotId, ShortcutChord.Empty);
+
+    public static void ResetLocalSlotToDefault(AppSettings settings, string slotId)
+    {
+        var slot = FindLocalSlot(slotId);
+        if (slot is null) return;
+        settings.LocalShortcutOverrides?.Remove(slot.Id);
+        settings.DisabledLocalShortcutIds?.Remove(slot.Id);
+        settings.ClearedLocalShortcutIds?.Remove(slot.Id);
+    }
+
+    public static void ResetAllLocalSlotsToDefaults(AppSettings settings)
+    {
+        settings.LocalShortcutOverrides?.Clear();
+        settings.DisabledLocalShortcutIds?.Clear();
+        settings.ClearedLocalShortcutIds?.Clear();
+    }
 
     public static bool IsGlobalShortcutEnabled(AppSettings settings, GlobalShortcutSlot slot)
     {
@@ -189,10 +321,36 @@ public static class ShortcutCatalogFactory
         if (settings.DisabledGlobalShortcutIds is not null &&
             settings.DisabledGlobalShortcutIds.Contains(slot.Id))
             return false;
+        if (settings.ClearedGlobalShortcutIds is not null &&
+            settings.ClearedGlobalShortcutIds.Contains(slot.Id))
+            return false;
         string mods = slot.GetModifiers(settings);
         string key = slot.GetKey(settings);
         return !string.IsNullOrWhiteSpace(key) || !string.IsNullOrWhiteSpace(mods);
     }
+
+    public static void SetGlobalSlotBinding(AppSettings settings, string slotId, ShortcutChord chord)
+    {
+        var slot = FindGlobalSlot(slotId);
+        if (slot is null) return;
+        settings.ClearedGlobalShortcutIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        settings.DisabledGlobalShortcutIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (chord.IsEmpty)
+        {
+            slot.SetBinding(settings, string.Empty, string.Empty);
+            settings.ClearedGlobalShortcutIds.Add(slot.Id);
+        }
+        else
+        {
+            slot.SetBinding(settings, chord.ModifiersString, chord.CanonicalKey);
+            settings.ClearedGlobalShortcutIds.Remove(slot.Id);
+            settings.DisabledGlobalShortcutIds.Remove(slot.Id);
+        }
+    }
+
+    public static void ClearGlobalSlot(AppSettings settings, string slotId) =>
+        SetGlobalSlotBinding(settings, slotId, ShortcutChord.Empty);
 
     public static void ResetGlobalSlotToDefault(AppSettings settings, string slotId)
     {
@@ -200,6 +358,7 @@ public static class ShortcutCatalogFactory
         if (slot is null) return;
         slot.SetBinding(settings, slot.DefaultModifiers, slot.DefaultKey);
         settings.DisabledGlobalShortcutIds?.Remove(slot.Id);
+        settings.ClearedGlobalShortcutIds?.Remove(slot.Id);
     }
 
     public static void ResetAllGlobalSlotsToDefaults(AppSettings settings)
@@ -209,6 +368,7 @@ public static class ShortcutCatalogFactory
             slot.SetBinding(settings, slot.DefaultModifiers, slot.DefaultKey);
         }
         settings.DisabledGlobalShortcutIds?.Clear();
+        settings.ClearedGlobalShortcutIds?.Clear();
     }
 
     public static IReadOnlyList<ShortcutDescriptor> BuildCanonicalCatalog(
@@ -248,25 +408,25 @@ public static class ShortcutCatalogFactory
                 ScopeNotesEn: "Global via Win32 RegisterHotKey."));
         }
 
-        // 2. Explorer-scoped Quick Preview trigger
+        // 2. Explorer-scoped Quick Preview trigger (enable/disable customizable; key Space fixed Explorer-local)
         ShortcutChord.TryParse("", "Space", out var spaceChord);
         list.Add(new ShortcutDescriptor(
             Id: "explorer.quick_preview",
             ModuleName: "Quick Preview",
-            TitleTr: "Explorer Seçili Dosya Önizleme",
-            TitleEn: "Explorer Selected File Quick Preview",
+            TitleTr: "Explorer Seçili Dosya Önizleme (Aç/Kapat Düzenlenebilir · Space Sabit)",
+            TitleEn: "Explorer Selected File Quick Preview (Toggle Editable · Space Fixed)",
             Category: ShortcutCategory.Productivity,
             Scope: ShortcutScopeKind.ExplorerScoped,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: settings.EnableQuickPreview,
             DefaultChordText: "Space (Explorer)",
-            CurrentChordText: "Space (Explorer)",
+            CurrentChordText: settings.EnableQuickPreview ? "Space (Explorer)" : "Disabled",
             NormalizedChord: spaceChord,
             CallSiteHint: "Core/QuickPreview/QuickPreviewService.cs (ExplorerQuickPreviewMonitor WH_KEYBOARD_LL)",
-            ScopeNotesTr: "Yalnızca File Explorer (CabinetWClass/ExploreWClass) dosya listesinde, metin girişi dışındayken pasif dinler; Space tuşunu asla yutmaz.",
-            ScopeNotesEn: "Passively observes Space only inside File Explorer file views (never in rename/search/text controls and never swallows Space)."));
+            ScopeNotesTr: "Etkinleştirme/devre dışı bırakma düzenlenebilir; Space tuşu File Explorer dosya listesinde pasif dinlenir (yeniden adlandırma/arama/metin girişinde çalışmaz, Space'i yutmaz).",
+            ScopeNotesEn: "Enable/disable toggle is customizable; Space key identity is fixed Explorer-local passive observation (excluded in rename/search/text controls, never swallows Space)."));
 
-        // 3. Shared Pointer & Mouse triggers (4 V3 features + Dynamic Core mouse controls)
+        // 3. Shared Pointer & Mouse triggers (4 V3 features + Dynamic Core mouse controls — ALL customizable in Non-Global Bindings)
         string qwTrigger = quickWheel?.GetConfig().ActivationTrigger.ToString() ?? settings.QuickWheelActivationTrigger;
         list.Add(new ShortcutDescriptor(
             Id: "mouse.quick_wheel",
@@ -275,14 +435,14 @@ public static class ShortcutCatalogFactory
             TitleEn: "Quick Wheel Radial Menu Trigger",
             Category: ShortcutCategory.PointerAndMouse,
             Scope: ShortcutScopeKind.MousePointerTrigger,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: quickWheel?.IsEnabled ?? settings.EnableQuickWheel,
             DefaultChordText: "MiddleButtonHold (180ms)",
             CurrentChordText: $"{qwTrigger} ({quickWheel?.GetConfig().HoldThresholdMs ?? 180}ms)",
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: "Core/Input/SharedPointerCoordinator.cs + Core/QuickWheel/QuickWheelService.cs",
-            ScopeNotesTr: "Paylaşımlı WH_MOUSE_LL fare koordinatörü (varsayılan KAPALI); tam ekran ve Gaming Mode'da duraklatılır.",
-            ScopeNotesEn: "Shared WH_MOUSE_LL pointer coordinator (OFF by default); suppressed in fullscreen and Gaming Mode."));
+            ScopeNotesTr: "Tetikleyici düğme, basılı tutma süresi ve aç/kapat özelleştirilebilir (varsayılan KAPALI); tam ekran ve Gaming Mode'da duraklatılır.",
+            ScopeNotesEn: "Trigger button, hold delay, and enable/disable are customizable (OFF by default); suppressed in fullscreen and Gaming Mode."));
 
         string mgTrigger = mouseGestures?.ActivationTrigger.ToString() ?? nameof(GestureActivationTrigger.RightButtonHold);
         int mgCount = mouseGestures?.GetBindings().Count(b => b.Enabled) ?? 5;
@@ -293,14 +453,14 @@ public static class ShortcutCatalogFactory
             TitleEn: $"Mouse Gestures ({mgCount} patterns: U, D, L, R, U-R)",
             Category: ShortcutCategory.PointerAndMouse,
             Scope: ShortcutScopeKind.MousePointerTrigger,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: mouseGestures?.IsEnabled ?? settings.EnableMouseGestures,
             DefaultChordText: "RightButtonHold (U/D/L/R/U-R)",
             CurrentChordText: $"{mgTrigger} ({mgCount} active)",
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: "Core/Input/SharedPointerCoordinator.cs + Core/Gestures/MouseGestureEngine.cs",
-            ScopeNotesTr: "Hızlı sağ tık bağlam menüsünü korur; yalnızca eşik üstü çizimlerde eşleşen hareket çalışır.",
-            ScopeNotesEn: "Preserves quick right-click context menus; only fires on recognized strokes above min segment threshold."));
+            ScopeNotesTr: "Tetikleyici, hassasiyet (DIP) ve aç/kapat özelleştirilebilir; hızlı sağ tık bağlam menüsünü korur.",
+            ScopeNotesEn: "Trigger, min segment sensitivity (DIP), and enable/disable are customizable; preserves quick right-click context menus."));
 
         int scDwell = smartCorners?.GetConfig().DwellMs ?? 280;
         list.Add(new ShortcutDescriptor(
@@ -310,14 +470,14 @@ public static class ShortcutCatalogFactory
             TitleEn: "Smart Corners (TL/TR/BL/BR Dwell)",
             Category: ShortcutCategory.PointerAndMouse,
             Scope: ShortcutScopeKind.MousePointerTrigger,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: smartCorners?.IsEnabled ?? settings.EnableSmartCorners,
             DefaultChordText: "4 Corners (280ms dwell, seam-guard)",
             CurrentChordText: $"4 Corners ({scDwell}ms dwell)",
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: "Core/Input/SharedPointerCoordinator.cs + Core/Corners/SmartCornersService.cs",
-            ScopeNotesTr: "Sürükleme sırasında devre dışı kalır ve çoklu monitör ortak kenar korumasına sahiptir.",
-            ScopeNotesEn: "Yields during drag operations and guards shared multi-monitor seams."));
+            ScopeNotesTr: "Bekleme süresi, ortak kenar koruması ve aç/kapat özelleştirilebilir; sürükleme sırasında durur.",
+            ScopeNotesEn: "Dwell delay, shared seam guard, and enable/disable are customizable; yields during drag operations."));
 
         string spotSens = spotlightCursor?.GetConfig().Sensitivity.ToString() ?? nameof(ShakeSensitivity.Normal);
         list.Add(new ShortcutDescriptor(
@@ -327,14 +487,14 @@ public static class ShortcutCatalogFactory
             TitleEn: "Spotlight Cursor (Rapid Mouse Shake)",
             Category: ShortcutCategory.PointerAndMouse,
             Scope: ShortcutScopeKind.MousePointerTrigger,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: spotlightCursor?.IsEnabled ?? settings.EnableSpotlightCursor,
             DefaultChordText: "Rapid Shake (Normal)",
             CurrentChordText: $"Rapid Shake ({spotSens})",
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: "Core/Input/SharedPointerCoordinator.cs + Core/Cursor/SpotlightCursorService.cs",
-            ScopeNotesTr: "Tıklama/sürükleme sırasında tetiklenmez; hiçbir fare girişini yutmaz.",
-            ScopeNotesEn: "Never triggers while dragging/holding buttons and never consumes pointer inputs."));
+            ScopeNotesTr: "Sallama hassasiyeti ve aç/kapat özelleştirilebilir; tıklama/sürüklemede tetiklenmez ve fare girişini yutmaz.",
+            ScopeNotesEn: "Shake sensitivity and enable/disable are customizable; never triggers while dragging and never consumes pointer input."));
 
         list.Add(new ShortcutDescriptor(
             Id: "mouse.dynamic_core",
@@ -343,54 +503,70 @@ public static class ShortcutCatalogFactory
             TitleEn: "Dynamic Core Mouse Actions (Wheel/Middle/Right/Double-Click)",
             Category: ShortcutCategory.PointerAndMouse,
             Scope: ShortcutScopeKind.MousePointerTrigger,
-            IsEditable: false,
+            IsEditable: true,
             IsEnabled: settings.ShowDynamicCore,
             DefaultChordText: "Wheel:Volume · Mid:PlayPause · R:Menu · 2xL:CmdSpace",
             CurrentChordText: $"Wheel:{settings.DynamicCoreWheelAction} · Mid:{settings.DynamicCoreMiddleClickAction} · R:{settings.DynamicCoreRightClickAction} · 2xL:{settings.DynamicCoreDoubleClickAction}",
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: "Shell/DynamicCore/DynamicCoreWindow.xaml.cs",
-            ScopeNotesTr: "Yalnızca Dynamic Core yüzeyi üzerindeyken çalışır; sistem genelini etkilemez.",
-            ScopeNotesEn: "Scoped strictly to the Dynamic Core pill surface; never intercepts clicks outside it."));
+            ScopeNotesTr: "4 yüzey fare eyleminin tamamı düzenlenebilir/None yapılabilir; yalnızca Dynamic Core yüzeyi üzerinde çalışır.",
+            ScopeNotesEn: "All 4 surface mouse actions are customizable (including None); scoped strictly to the Dynamic Core pill surface."));
 
-        // 4. Module-Local / Window-Local Shortcuts (read-only documented catalog)
-        AddModuleLocal(list, "local.command_space.nav", "Command Space", "Gezinme & Çalıştırma", "Navigation & Execute",
-            "Esc · Enter · Tab/Shift+Tab · Arrows", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs:741");
-        AddModuleLocal(list, "local.command_space.favorite", "Command Space", "Favoriye Ekle / Çıkar", "Toggle Favorite",
-            "Ctrl+D", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs:800");
-        AddModuleLocal(list, "local.command_space.copy_path", "Command Space", "Yolu Kopyala", "Copy Path",
-            "Ctrl+Shift+C", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs:813");
-        AddModuleLocal(list, "local.command_space.open_folder", "Command Space", "Klasörde Aç", "Open Containing Folder",
-            "Ctrl+Shift+O", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs:823");
+        // 4. Editable Actionable Module-Local Shortcuts (15 bindings across 4 focused window scopes; per-scope duplicate checked)
+        foreach (var localSlot in EditableLocalSlots)
+        {
+            var chord = ResolveLocalSlotChord(settings, localSlot);
+            bool enabled = IsLocalShortcutEnabled(settings, localSlot);
+            list.Add(new ShortcutDescriptor(
+                Id: localSlot.Id,
+                ModuleName: localSlot.ModuleName,
+                TitleTr: localSlot.TitleTr,
+                TitleEn: localSlot.TitleEn,
+                Category: ShortcutCategory.ModuleLocalNavigation,
+                Scope: ShortcutScopeKind.ModuleLocal,
+                IsEditable: true,
+                IsEnabled: enabled,
+                DefaultChordText: localSlot.DefaultChord,
+                CurrentChordText: chord.IsEmpty ? string.Empty : chord.DisplayLabel,
+                NormalizedChord: chord,
+                CallSiteHint: localSlot.CallSiteHint,
+                ScopeNotesTr: $"Düzenlenebilir modül-içi kısayol (kapsam: {localSlot.ScopeGroup}; yalnızca pencere odaktayken çalışır, aynı kapsamda çakışmalar engellenir, küresel kayıt açmaz).",
+                ScopeNotesEn: $"Editable module-local shortcut (scope: {localSlot.ScopeGroup}; active only when focused, duplicates blocked within scope, never registers globally)."));
+        }
 
-        AddModuleLocal(list, "local.canvas.edit", "Desktop Canvas (Edit Mode)", "Widget Düzenleme Kısayolları", "Widget Editing Shortcuts",
-            "Esc · Del · Ctrl+Z/Y/C/V/D/G · Ctrl+Shift+G/H/V", "Shell/DesktopCanvas/DesktopCanvasWindow.cs:755");
+        // 5. Fixed Standard Dialog-Navigation / Accessibility / Editor Shortcuts (explicitly retained non-editable)
+        AddFixedModuleLocal(list, "local.command_space.nav", "Command Space", "Sabit Gezinme & Çalıştırma", "Fixed Navigation & Execute",
+            "Esc · Enter · Tab/Shift+Tab · Arrows", "Shell/CommandSpace/CommandSpaceWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.switcher.nav", "App Switcher 2.0", "Pencere Seçme & İşlemler", "Window Navigation & Actions",
-            "Esc · Enter · Tab/Shift+Tab · Up/Down · Ctrl+M/N/P/W · Del", "Shell/Switcher/AppSwitcherWindow.xaml.cs:651");
+        AddFixedModuleLocal(list, "local.canvas.standard", "Desktop Canvas (Edit Mode)", "Sabit Standart Düzenleyici Tuşları", "Fixed Standard Editor Keys",
+            "Esc · Del · Ctrl+Z · Ctrl+Y · Ctrl+C · Ctrl+V", "Shell/DesktopCanvas/DesktopCanvasWindow.cs");
 
-        AddModuleLocal(list, "local.clipboard.nav", "IK4RUS Clipboard", "Pano Seçimi, Düz Metin & Snippet", "Select, Plain Paste & Snippet",
-            "Esc · Up/Down · Enter · Ctrl+Enter · Ctrl+Shift+S", "Shell/Clipboard/ClipboardWindow.xaml.cs:375");
+        AddFixedModuleLocal(list, "local.switcher.nav", "App Switcher 2.0", "Sabit Pencere Gezinme", "Fixed Window Navigation",
+            "Esc · Enter · Tab/Shift+Tab · Up/Down · Del", "Shell/Switcher/AppSwitcherWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.shelf.nav", "IK4RUS Shelf", "Tümünü Seç, Kaldır, Kapat", "Select All, Remove, Close",
-            "Esc · Ctrl+A · Delete", "Shell/Shelf/ShelfWindow.xaml.cs:383");
+        AddFixedModuleLocal(list, "local.clipboard.nav", "IK4RUS Clipboard", "Sabit Liste Gezinme & Yapıştırma", "Fixed List Navigation & Paste",
+            "Esc · Up/Down · Enter", "Shell/Clipboard/ClipboardWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.capture.edit", "Capture Studio", "Geri Al, Yinele, Kaydet, Kopyala", "Undo, Redo, Save, Copy",
-            "Esc · Ctrl+Z · Ctrl+Y · Ctrl+S · Ctrl+C", "Shell/Capture/CaptureStudioWindow.xaml.cs:523");
+        AddFixedModuleLocal(list, "local.shelf.nav", "IK4RUS Shelf", "Sabit Tümünü Seç, Kaldır, Kapat", "Fixed Select All, Remove, Close",
+            "Esc · Ctrl+A · Delete", "Shell/Shelf/ShelfWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.quick_preview.nav", "Quick Preview Window", "Kapat, Gezin, Yakınlaştır", "Close, Navigate, Zoom",
-            "Space · Esc · Left/Right · +/- · 0", "Shell/QuickPreview/QuickPreviewWindow.xaml.cs:571");
+        AddFixedModuleLocal(list, "local.capture.edit", "Capture Studio", "Sabit Geri Al, Yinele, Kaydet, Kopyala", "Fixed Undo, Redo, Save, Copy",
+            "Esc · Ctrl+Z · Ctrl+Y · Ctrl+S · Ctrl+C", "Shell/Capture/CaptureStudioWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.theme_studio.undo", "Theme Studio", "Tema Düzenleyici Geri Al / Yinele", "Theme Editor Undo / Redo",
-            "Ctrl+Z · Ctrl+Y · Enter/Space", "Shell/SettingsUi/ThemeStudioView.xaml.cs:984");
+        AddFixedModuleLocal(list, "local.quick_preview.nav", "Quick Preview Window", "Sabit Kapat, Gezin, Yakınlaştır", "Fixed Close, Navigate, Zoom",
+            "Space · Esc · Left/Right · +/- · 0", "Shell/QuickPreview/QuickPreviewWindow.xaml.cs");
 
-        AddModuleLocal(list, "local.windows.escape", "Overlay & Tool Windows", "Pencereyi Kapat / Daralt", "Close / Collapse Window",
+        AddFixedModuleLocal(list, "local.theme_studio.undo", "Theme Studio", "Sabit Tema Düzenleyici Geri Al / Yinele", "Fixed Theme Editor Undo / Redo",
+            "Ctrl+Z · Ctrl+Y · Enter/Space", "Shell/SettingsUi/ThemeStudioView.xaml.cs");
+
+        AddFixedModuleLocal(list, "local.windows.escape", "Overlay & Tool Windows", "Sabit Pencereyi Kapat / Daralt (Erişilebilirlik)", "Fixed Close / Collapse Window (Accessibility)",
             "Esc (Settings, Core, ControlCenter, Downloads, Lyrics, Notifications, PiP, Recorder, RegionSelector, Workspaces)",
             "Shell/*/Window_PreviewKeyDown");
 
         return list;
     }
 
-    private static void AddModuleLocal(
+    private static void AddFixedModuleLocal(
         List<ShortcutDescriptor> list,
         string id,
         string module,
@@ -412,8 +588,46 @@ public static class ShortcutCatalogFactory
             CurrentChordText: keys,
             NormalizedChord: ShortcutChord.Empty,
             CallSiteHint: callSite,
-            ScopeNotesTr: "Yalnızca ilgili IK4RUS penceresi odaktayken çalışır; küresel kısayollarla çakışmaz.",
-            ScopeNotesEn: "Active only while this IK4RUS window has focus; does not register globally."));
+            ScopeNotesTr: "SABİT (Erişilebilirlik / Dialog Gezinme): Standart WPF/Windows erişilebilirlik ve düzenleyici güvenliği için sabit tutulur; küresel kayıt açmaz.",
+            ScopeNotesEn: "FIXED (Accessibility / Dialog Nav): Retained fixed to preserve standard WPF/Windows accessibility and editor semantics; never registers globally."));
+    }
+}
+
+/// <summary>
+/// Thread-safe runtime resolver for editable module-local shortcuts.
+/// Automatically synced by SettingsStore Load/Update; also accepts an explicit AppSettings override for isolated unit tests.
+/// </summary>
+public static class LocalShortcutRuntime
+{
+    private static volatile AppSettings _snapshot = new();
+
+    public static void SyncFromSettings(AppSettings? settings)
+    {
+        if (settings is null) return;
+        _snapshot = new AppSettings
+        {
+            LocalShortcutOverrides = new Dictionary<string, string>(settings.LocalShortcutOverrides ?? [], StringComparer.OrdinalIgnoreCase),
+            DisabledLocalShortcutIds = new HashSet<string>(settings.DisabledLocalShortcutIds ?? [], StringComparer.OrdinalIgnoreCase),
+            ClearedLocalShortcutIds = new HashSet<string>(settings.ClearedLocalShortcutIds ?? [], StringComparer.OrdinalIgnoreCase)
+        };
+    }
+
+    public static bool Matches(string localSlotId, Key key, Key systemKey, ModifierKeys modifiers, AppSettings? settingsOverride = null)
+    {
+        var slot = ShortcutCatalogFactory.FindLocalSlot(localSlotId);
+        if (slot is null) return false;
+
+        var settings = settingsOverride ?? _snapshot;
+        if (!ShortcutCatalogFactory.IsLocalShortcutEnabled(settings, slot))
+            return false;
+
+        var bound = ShortcutCatalogFactory.ResolveLocalSlotChord(settings, slot);
+        if (bound.IsEmpty) return false;
+
+        if (!ShortcutChord.TryFromWpfKeyEvent(key, systemKey, modifiers, out var pressed) || pressed.IsEmpty)
+            return false;
+
+        return string.Equals(bound.NormalizedId, pressed.NormalizedId, StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -594,8 +808,16 @@ public static class ShortcutConflictEvaluator
         ]
     };
 
+    private static readonly HashSet<string> FixedLocalNavigationNormalizedIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ESCAPE", "TAB", "SHIFT+TAB", "ENTER", "UP", "DOWN", "LEFT", "RIGHT"
+    };
+
     public static bool IsHardReservedWindowsCombo(ShortcutChord chord) =>
         !chord.IsEmpty && HardReservedWindowsCombos.ContainsKey(chord.NormalizedId);
+
+    public static bool IsReservedLocalNavigationKey(ShortcutChord chord) =>
+        !chord.IsEmpty && FixedLocalNavigationNormalizedIds.Contains(chord.NormalizedId);
 
     public static IReadOnlyList<ShortcutEvaluationResult> EvaluateCatalog(
         IReadOnlyList<ShortcutDescriptor> catalog,
@@ -604,24 +826,44 @@ public static class ShortcutConflictEvaluator
     {
         // Build internal collision map across enabled global hotkeys using canonical NormalizedId
         var byNorm = new Dictionary<string, List<ShortcutDescriptor>>(StringComparer.OrdinalIgnoreCase);
+        // Build per-scope collision map across editable module-local shortcuts
+        var localByScopeAndNorm = new Dictionary<string, List<ShortcutDescriptor>>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var item in catalog)
         {
-            if (item.Scope != ShortcutScopeKind.GlobalHotkey || !item.IsEnabled || item.NormalizedChord.IsEmpty)
+            if (!item.IsEnabled || item.NormalizedChord.IsEmpty)
                 continue;
 
-            if (!byNorm.TryGetValue(item.NormalizedChord.NormalizedId, out var bucket))
+            if (item.Scope == ShortcutScopeKind.GlobalHotkey)
             {
-                bucket = [];
-                byNorm[item.NormalizedChord.NormalizedId] = bucket;
+                if (!byNorm.TryGetValue(item.NormalizedChord.NormalizedId, out var bucket))
+                {
+                    bucket = [];
+                    byNorm[item.NormalizedChord.NormalizedId] = bucket;
+                }
+                bucket.Add(item);
             }
-            bucket.Add(item);
+            else if (item.Scope == ShortcutScopeKind.ModuleLocal && item.IsEditable)
+            {
+                var localSlot = ShortcutCatalogFactory.FindLocalSlot(item.Id);
+                if (localSlot is not null)
+                {
+                    string key = $"{localSlot.ScopeGroup}::{item.NormalizedChord.NormalizedId}";
+                    if (!localByScopeAndNorm.TryGetValue(key, out var bucket))
+                    {
+                        bucket = [];
+                        localByScopeAndNorm[key] = bucket;
+                    }
+                    bucket.Add(item);
+                }
+            }
         }
 
         var results = new List<ShortcutEvaluationResult>(catalog.Count);
 
         foreach (var item in catalog)
         {
-            results.Add(EvaluateSingle(item, byNorm, layout, osProbe));
+            results.Add(EvaluateSingle(item, byNorm, localByScopeAndNorm, layout, osProbe));
         }
 
         return results;
@@ -634,12 +876,14 @@ public static class ShortcutConflictEvaluator
         KeyboardLayoutFamily layout = KeyboardLayoutFamily.AutoDetect,
         IHotkeyAvailabilityProbe? osProbe = null)
     {
+        var localSlot = ShortcutCatalogFactory.FindLocalSlot(targetSlotId);
         var baseDesc = currentCatalog.FirstOrDefault(d => d.Id.Equals(targetSlotId, StringComparison.OrdinalIgnoreCase))
             ?? new ShortcutDescriptor(
-                targetSlotId, "Custom", targetSlotId, targetSlotId,
-                ShortcutCategory.CoreAndShell, ShortcutScopeKind.GlobalHotkey,
-                true, !candidate.IsEmpty, string.Empty, candidate.DisplayLabel, candidate,
-                string.Empty, string.Empty, string.Empty);
+                targetSlotId, localSlot?.ModuleName ?? "Custom", localSlot?.TitleTr ?? targetSlotId, localSlot?.TitleEn ?? targetSlotId,
+                localSlot is not null ? ShortcutCategory.ModuleLocalNavigation : ShortcutCategory.CoreAndShell,
+                localSlot is not null ? ShortcutScopeKind.ModuleLocal : ShortcutScopeKind.GlobalHotkey,
+                true, !candidate.IsEmpty, localSlot?.DefaultChord ?? string.Empty, candidate.DisplayLabel, candidate,
+                localSlot?.CallSiteHint ?? string.Empty, string.Empty, string.Empty);
 
         var tempDesc = baseDesc with
         {
@@ -649,26 +893,61 @@ public static class ShortcutConflictEvaluator
         };
 
         var byNorm = new Dictionary<string, List<ShortcutDescriptor>>(StringComparer.OrdinalIgnoreCase);
+        var localByScopeAndNorm = new Dictionary<string, List<ShortcutDescriptor>>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var item in currentCatalog)
         {
-            if (item.Scope != ShortcutScopeKind.GlobalHotkey) continue;
             var effective = item.Id.Equals(targetSlotId, StringComparison.OrdinalIgnoreCase) ? tempDesc : item;
             if (!effective.IsEnabled || effective.NormalizedChord.IsEmpty) continue;
 
-            if (!byNorm.TryGetValue(effective.NormalizedChord.NormalizedId, out var bucket))
+            if (effective.Scope == ShortcutScopeKind.GlobalHotkey)
             {
-                bucket = [];
-                byNorm[effective.NormalizedChord.NormalizedId] = bucket;
+                if (!byNorm.TryGetValue(effective.NormalizedChord.NormalizedId, out var bucket))
+                {
+                    bucket = [];
+                    byNorm[effective.NormalizedChord.NormalizedId] = bucket;
+                }
+                bucket.Add(effective);
             }
-            bucket.Add(effective);
+            else if (effective.Scope == ShortcutScopeKind.ModuleLocal && effective.IsEditable)
+            {
+                var ls = ShortcutCatalogFactory.FindLocalSlot(effective.Id);
+                if (ls is not null)
+                {
+                    string key = $"{ls.ScopeGroup}::{effective.NormalizedChord.NormalizedId}";
+                    if (!localByScopeAndNorm.TryGetValue(key, out var bucket))
+                    {
+                        bucket = [];
+                        localByScopeAndNorm[key] = bucket;
+                    }
+                    bucket.Add(effective);
+                }
+            }
         }
 
-        return EvaluateSingle(tempDesc, byNorm, layout, osProbe);
+        // If target wasn't in catalog yet (synthetic candidate check), include it in its bucket
+        if (tempDesc.IsEnabled && !tempDesc.NormalizedChord.IsEmpty &&
+            !currentCatalog.Any(c => c.Id.Equals(targetSlotId, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (tempDesc.Scope == ShortcutScopeKind.ModuleLocal && localSlot is not null)
+            {
+                string key = $"{localSlot.ScopeGroup}::{tempDesc.NormalizedChord.NormalizedId}";
+                if (!localByScopeAndNorm.TryGetValue(key, out var bucket))
+                {
+                    bucket = [];
+                    localByScopeAndNorm[key] = bucket;
+                }
+                bucket.Add(tempDesc);
+            }
+        }
+
+        return EvaluateSingle(tempDesc, byNorm, localByScopeAndNorm, layout, osProbe);
     }
 
     private static ShortcutEvaluationResult EvaluateSingle(
         ShortcutDescriptor item,
         Dictionary<string, List<ShortcutDescriptor>> globalByNorm,
+        Dictionary<string, List<ShortcutDescriptor>> localByScopeAndNorm,
         KeyboardLayoutFamily layout,
         IHotkeyAvailabilityProbe? osProbe)
     {
@@ -692,6 +971,76 @@ public static class ShortcutConflictEvaluator
                 new LayoutCompatibilityNote(false, false, false, false, string.Empty, string.Empty),
                 null,
                 AppLocalConflictsUnknown: true);
+        }
+
+        if (item.Scope == ShortcutScopeKind.ModuleLocal && item.IsEditable && item.IsEnabled && !item.NormalizedChord.IsEmpty)
+        {
+            var localSlot = ShortcutCatalogFactory.FindLocalSlot(item.Id);
+            var localChord = item.NormalizedChord;
+            var localLayout = localChord.AnalyzeLayoutSemantics(layout, isGlobalShortcut: false);
+
+            // 1. Refuse fixed dialog-navigation / accessibility keys
+            if (IsReservedLocalNavigationKey(localChord))
+            {
+                severity = ShortcutSeverity.Conflict;
+                riskNotes.Add(new(
+                    ShortcutSeverity.Conflict,
+                    "Accessibility / Dialog Nav",
+                    $"Standart dialog/erişilebilirlik gezinme tuşu ({localChord.DisplayLabel}) modül-içi eylem olarak ezilemez.",
+                    $"Standard dialog/accessibility navigation key ({localChord.DisplayLabel}) cannot be overwritten by a local action."));
+            }
+
+            // 2. Refuse unmodified single typing keys inside text/search windows (require Ctrl/Alt/Win or Function key)
+            bool isFnKey = localChord.CanonicalKey.Length >= 2 && localChord.CanonicalKey[0] == 'F' &&
+                           int.TryParse(localChord.CanonicalKey[1..], out int fNum) && fNum is >= 1 and <= 24;
+            if (!localChord.HasPrimaryGlobalModifier && !isFnKey)
+            {
+                severity = ShortcutSeverity.Conflict;
+                riskNotes.Add(new(
+                    ShortcutSeverity.Conflict,
+                    "Keyboard Safety",
+                    "Modül-içi kısayollar arama/metin girişini bozmamak için Ctrl, Alt veya fonksiyon tuşu (F1–F24) içermelidir.",
+                    "Module-local bindings require Ctrl, Alt, or a function key (F1–F24) so typing in search/edit controls is never blocked."));
+            }
+
+            // 3. Per-scope duplicate prevention (only within the SAME focused window scope!)
+            if (localSlot is not null)
+            {
+                string key = $"{localSlot.ScopeGroup}::{localChord.NormalizedId}";
+                if (localByScopeAndNorm.TryGetValue(key, out var localSiblings) && localSiblings.Count > 1)
+                {
+                    foreach (var sib in localSiblings)
+                    {
+                        if (!sib.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase))
+                            internalConflicts.Add(sib.Id);
+                    }
+                    if (internalConflicts.Count > 0)
+                    {
+                        severity = ShortcutSeverity.Conflict;
+                        riskNotes.Add(new(
+                            ShortcutSeverity.Conflict,
+                            $"Scope: {localSlot.ScopeGroup}",
+                            $"Aynı pencere kapsamında ({localSlot.ScopeGroup}) çakışan modül-içi kısayol: {string.Join(", ", internalConflicts)}.",
+                            $"Duplicate module-local shortcut within scope ({localSlot.ScopeGroup}): {string.Join(", ", internalConflicts)}."));
+                    }
+                }
+            }
+
+            // 4. Layout / AltGr caution for local chords
+            if (localLayout.HasCaution)
+            {
+                if (severity == ShortcutSeverity.Clean) severity = ShortcutSeverity.Risky;
+                riskNotes.Add(new(ShortcutSeverity.Risky, "Keyboard Layout / AltGr", localLayout.SummaryTr, localLayout.SummaryEn));
+            }
+
+            return new ShortcutEvaluationResult(
+                item,
+                severity,
+                internalConflicts,
+                riskNotes,
+                localLayout,
+                null,
+                AppLocalConflictsUnknown: false);
         }
 
         if (item.Scope != ShortcutScopeKind.GlobalHotkey || !item.IsEnabled || item.NormalizedChord.IsEmpty)
@@ -773,7 +1122,9 @@ public static class ShortcutConflictEvaluator
             }
             else if (probeResult.Outcome is HotkeyProbeOutcome.AccessDeniedOrSandbox or HotkeyProbeOutcome.Unavailable)
             {
-                if (severity == ShortcutSeverity.Clean)
+                // Actual severity precedence: Conflict > Unavailable (when requested OS probe could not verify) > Risky > Clean.
+                // Layout/ecosystem RiskNotes remain preserved alongside the Unavailable probe note.
+                if (severity != ShortcutSeverity.Conflict)
                     severity = ShortcutSeverity.Unavailable;
                 riskNotes.Add(new(
                     ShortcutSeverity.Unavailable,

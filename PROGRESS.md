@@ -4,7 +4,18 @@
 - Clean `main` verified untouched at `d63b7e6ef9bb84b749b8b792f92e379e7d81d796` (V2.0-DEV.6).
 - Supplemental branch `origin/dev/v3-session-layouts` inspected at `ea1bb809d8b40540c4db681f5bce1c6d219f97f1`.
 - Active development branch: `dev/v3.0`.
-- Baseline regression verified: `160 PASS` (V2.0-DEV.6) -> `168 PASS` (V3.0-DEV.1) -> `173 PASS` (V3.0-DEV.2) -> `179 PASS` (V3.0-DEV.3) -> `185 PASS` (V3.0-DEV.4) -> `191 PASS` (V3.0-DEV.5) -> `192 PASS` (V3.0-DEV.6) -> **`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (V3.0-DEV.7, `0 Warnings, 0 Errors`).
+- Baseline regression verified: `160 PASS` (V2.0-DEV.6) -> `168 PASS` (V3.0-DEV.1) -> `173 PASS` (V3.0-DEV.2) -> `179 PASS` (V3.0-DEV.3) -> `185 PASS` (V3.0-DEV.4) -> `191 PASS` (V3.0-DEV.5) -> `192 PASS` (V3.0-DEV.6) -> `194 PASS` (V3.0-DEV.7) -> **`204 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (V3.0-DEV.8, `0 Warnings, 0 Errors`).
+
+## Central Shortcut Management, Compatibility & Lifecycle Hardening — V3.0-DEV.8
+1. **Reproducible `V3.0.13` `DynamicCoreWindow` Lifecycle Defect Fixed (`DynamicCoreWindow.xaml.cs`):**
+   - Added proper `_isClosingOrClosed` lifecycle guard across `OnClosing`, `OnClosed`, `Window_Deactivated`, `ShowWithoutActivating`, `OnStateMachineChanged`, `ApplyVisualState`, `OnTrackChangeToastRequested`, and `Tick` so `Close()` never re-enters `Show()` via `Window_Deactivated` -> `CollapseManual()`. Verified `V3.0.13` passes without test weakening across the full 204-test suite.
+2. **Central Shortcut Studio, Editable Local Bindings & Conflict Engine (`ShortcutChord.cs`, `ShortcutCatalogAndConflictEngine.cs`, `HotkeyProbeService.cs`, `ShortcutManagerStudioView.cs`):**
+   - Full catalog of 13 editable global hotkeys, 15 editable actionable module-local shortcuts (`CommandSpace`, `Clipboard`, `AppSwitcher`, `DesktopCanvas` via `LocalShortcutRuntime` with per-scope duplicate prevention & fixed dialog-nav/a11y key protection), customizable non-global triggers (independent enable/disable, sensitivity/delay, clear/disable-all & reset), and explicitly labeled `[FIXED]` accessibility/dialog-navigation keys.
+   - TR-Q / TR-F / EN-US layout & AltGr (`Ctrl+Alt`) evaluation, hard-reserved Windows combo refusal, honest `AppLocalConflictsUnknown` status, disposable `Win32DisposableHotkeyProbe`, live TR/EN switching, and Settings search indexing.
+3. **Runtime Hotkey Release/Restore, Per-App Rules & Transactional Rollback (`GlobalHotkeyService.cs`, `RuntimeShortcutSuppressionCoordinator.cs`, `ShortcutAppRulesAndPortability.cs`, `ShortcutTransactionCoordinator.cs`, `SharedPointerCoordinator.cs`):**
+   - Event-driven `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` (zero polling, zero global keyboard hook, zero idle hook) releasing/restoring IK4RUS's own global slots, with safe hook-start failure handling, occupied `1409` restore failure reporting & retry (`RetryFailedRestores()`), independent per-app rule Enable/Disable, Pointer Trigger suppression, and Smart Profile binding (`BoundProfileId`).
+   - Full transactional apply/rollback across global, editable local, non-global, and per-app rules + strict DI Dry-Run JSON import/export + hardened `SharedPointerCoordinator` native drag/multi-button/XButton preservation.
+4. **Verification & Packaging (`V3.0-DEV.8`):** Clean Release builds across all 3 projects (`0 Warnings, 0 Errors`), full V2+V3 regression **`204 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (`V3.0.31`–`V3.0.40` + `V3.0.13` PASS), Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**, packaged as `V3.0-DEV.8` development preview (preserving `DEV.1`..`DEV.7` untouched; live interactive Windows 11 validation remains pending in `LIVE_TEST_PENDING.md`).
 
 ## Functional Gap Closures — V3.0-DEV.7
 Closed the two concrete user-requested functional gaps identified in the `V3.0-DEV.6` audit (zero scope expansion, zero rewrites of completed features):

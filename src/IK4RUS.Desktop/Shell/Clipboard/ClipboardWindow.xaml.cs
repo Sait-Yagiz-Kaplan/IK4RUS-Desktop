@@ -391,14 +391,18 @@ public partial class ClipboardWindow : Window
             HistoryList.ScrollIntoView(HistoryList.SelectedItem);
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && HistoryList.SelectedItem is ClipboardEntry selected)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.clipboard.plain_paste", e.Key, e.SystemKey, Keyboard.Modifiers) &&
+                 HistoryList.SelectedItem is ClipboardEntry plainSelected)
         {
-            bool plain = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-            CopyEntry(selected, plainTextOnly: plain);
+            CopyEntry(plainSelected, plainTextOnly: true);
             e.Handled = true;
         }
-        else if (e.Key == Key.S &&
-                 (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift) &&
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && HistoryList.SelectedItem is ClipboardEntry selected)
+        {
+            CopyEntry(selected, plainTextOnly: false);
+            e.Handled = true;
+        }
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.clipboard.send_to_shelf", e.Key, e.SystemKey, Keyboard.Modifiers) &&
                  HistoryList.SelectedItem is ClipboardEntry shelfSelected)
         {
             SendToShelfRequested?.Invoke(shelfSelected);

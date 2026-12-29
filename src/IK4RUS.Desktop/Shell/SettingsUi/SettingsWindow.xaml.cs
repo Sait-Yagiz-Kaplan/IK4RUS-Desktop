@@ -107,6 +107,7 @@ public partial class SettingsWindow : Window
     private string _selectedMonitorDevice = string.Empty;
     private string _selectedAccentPreset = "Pistachio";
     private bool _loading;
+    private bool _legacyHotkeyCombosDirty;
 
     public event Action? SettingsApplied;
     public event Action? ReindexRequested;
@@ -477,7 +478,7 @@ public partial class SettingsWindow : Window
             new("quick_preview", NavQuickPreview, "quick preview universal preview evrensel onizleme hizli onizleme explorer space pdf png mp4 csv zip klasor"),
             new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail window peek pencere onizleme layout hafiza spaces alan desktop space workspace memory"),
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
-            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
+            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift altgr klavye keyboard layout duzen turkce kural rule gaming oyun profil profile import export json rollback geri al yerel local tus key quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
             new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600 gaming mode oyun modu allowlist tam ekran fullscreen bastirma performance overlay performans katmani hud fps sensor"),
             new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance automation studio otomasyon studyosu kural rules no-code"),
@@ -889,6 +890,7 @@ public partial class SettingsWindow : Window
             SelectComboString(WsKeyCombo, s.WorkspacesKey, "W");
             UpdateHotkeyStatusLabels();
             ValidateShortcutConflictsLive();
+            _legacyHotkeyCombosDirty = false;
 
             UpdateSliderLabels();
             RenderMonitorGeometry();
@@ -930,21 +932,28 @@ public partial class SettingsWindow : Window
     private IReadOnlyList<(string ActionA, string ActionB, string Binding)> ValidateShortcutConflictsLive()
     {
         var s = _settingsStore.Current;
+        string GetMod(string current, ComboBox combo) => _legacyHotkeyCombosDirty ? (combo.SelectedItem as string ?? current) : current;
+        string GetKey(string current, ComboBox combo) => _legacyHotkeyCombosDirty ? (combo.SelectedItem as string ?? current) : current;
+        bool IsOn(string id, bool modOn) =>
+            modOn &&
+            !(s.DisabledGlobalShortcutIds?.Contains(id) == true) &&
+            !(s.ClearedGlobalShortcutIds?.Contains(id) == true);
+
         var entries = new List<(string, HotkeyBinding, bool)>
         {
-            ("Command Space", new HotkeyBinding(CmdModCombo.SelectedItem as string ?? "Alt", CmdKeyCombo.SelectedItem as string ?? "Space"), !(s.DisabledGlobalShortcutIds?.Contains("global.command_space") == true)),
-            ("Dynamic Core Monitör", new HotkeyBinding(RepoModCombo.SelectedItem as string ?? "Alt+Shift", RepoKeyCombo.SelectedItem as string ?? "R"), s.ShowDynamicCore && !(s.DisabledGlobalShortcutIds?.Contains("global.reposition_core") == true)),
-            ("Denetim Merkezi", new HotkeyBinding(CcModCombo.SelectedItem as string ?? "Ctrl+Alt", CcKeyCombo.SelectedItem as string ?? "Space"), !(s.DisabledGlobalShortcutIds?.Contains("global.control_center") == true)),
-            ("Shelf", new HotkeyBinding(ShelfModCombo.SelectedItem as string ?? "Alt+Shift", ShelfKeyCombo.SelectedItem as string ?? "S"), EnableShelfCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.shelf") == true)),
-            ("Clipboard", new HotkeyBinding(ClipModCombo.SelectedItem as string ?? "Alt", ClipKeyCombo.SelectedItem as string ?? "V"), !(s.DisabledGlobalShortcutIds?.Contains("global.clipboard") == true)),
-            ("Workspaces", new HotkeyBinding(WsModCombo.SelectedItem as string ?? "Alt+Shift", WsKeyCombo.SelectedItem as string ?? "W"), EnableWorkspacesCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.workspaces") == true)),
-            ("Desktop Canvas Edit", new HotkeyBinding(s.CanvasEditModifiers, s.CanvasEditKey), s.EnableDesktopCanvas && !(s.DisabledGlobalShortcutIds?.Contains("global.canvas_edit") == true)),
-            ("App Switcher", new HotkeyBinding(s.AppSwitcherModifiers, s.AppSwitcherKey), EnableAppSwitcherCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.app_switcher") == true)),
-            ("Universal PiP", new HotkeyBinding(s.PipModifiers, s.PipKey), EnableUniversalPipCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.universal_pip") == true)),
-            ("Capture Studio", new HotkeyBinding(s.CaptureModifiers, s.CaptureKey), EnableScreenCaptureCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.capture_studio") == true)),
-            ("Instant Replay", new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey), EnableScreenRecorderCheck.IsChecked == true && EnableInstantReplayCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.instant_replay") == true)),
-            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), EnableNotifHubCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.notification_hub") == true)),
-            ("Window Peek", new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey), s.EnableWindowPeek && !(s.DisabledGlobalShortcutIds?.Contains("global.window_peek") == true))
+            ("Command Space", new HotkeyBinding(GetMod(s.CommandSpaceModifiers, CmdModCombo), GetKey(s.CommandSpaceKey, CmdKeyCombo)), IsOn("global.command_space", true)),
+            ("Dynamic Core Monitör", new HotkeyBinding(GetMod(s.RepositionModifiers, RepoModCombo), GetKey(s.RepositionKey, RepoKeyCombo)), IsOn("global.reposition_core", s.ShowDynamicCore)),
+            ("Denetim Merkezi", new HotkeyBinding(GetMod(s.ControlCenterModifiers, CcModCombo), GetKey(s.ControlCenterKey, CcKeyCombo)), IsOn("global.control_center", true)),
+            ("Shelf", new HotkeyBinding(GetMod(s.ShelfModifiers, ShelfModCombo), GetKey(s.ShelfKey, ShelfKeyCombo)), IsOn("global.shelf", EnableShelfCheck.IsChecked == true)),
+            ("Clipboard", new HotkeyBinding(GetMod(s.ClipboardModifiers, ClipModCombo), GetKey(s.ClipboardKey, ClipKeyCombo)), IsOn("global.clipboard", true)),
+            ("Workspaces", new HotkeyBinding(GetMod(s.WorkspacesModifiers, WsModCombo), GetKey(s.WorkspacesKey, WsKeyCombo)), IsOn("global.workspaces", EnableWorkspacesCheck.IsChecked == true)),
+            ("Desktop Canvas Edit", new HotkeyBinding(s.CanvasEditModifiers, s.CanvasEditKey), IsOn("global.canvas_edit", s.EnableDesktopCanvas)),
+            ("App Switcher", new HotkeyBinding(s.AppSwitcherModifiers, s.AppSwitcherKey), IsOn("global.app_switcher", EnableAppSwitcherCheck.IsChecked == true)),
+            ("Universal PiP", new HotkeyBinding(s.PipModifiers, s.PipKey), IsOn("global.universal_pip", EnableUniversalPipCheck.IsChecked == true)),
+            ("Capture Studio", new HotkeyBinding(s.CaptureModifiers, s.CaptureKey), IsOn("global.capture_studio", EnableScreenCaptureCheck.IsChecked == true)),
+            ("Instant Replay", new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey), IsOn("global.instant_replay", EnableScreenRecorderCheck.IsChecked == true && EnableInstantReplayCheck.IsChecked == true)),
+            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), IsOn("global.notification_hub", EnableNotifHubCheck.IsChecked == true)),
+            ("Window Peek", new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey), IsOn("global.window_peek", s.EnableWindowPeek))
         };
 
         var conflicts = GlobalHotkeyService.DetectBindingConflicts(entries);
@@ -963,7 +972,11 @@ public partial class SettingsWindow : Window
 
     private void HotkeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_loading && IsLoaded) ValidateShortcutConflictsLive();
+        if (!_loading && IsLoaded)
+        {
+            _legacyHotkeyCombosDirty = true;
+            ValidateShortcutConflictsLive();
+        }
     }
 
     private void RefreshPrivacyAndPerfMetrics()
@@ -1623,19 +1636,29 @@ public partial class SettingsWindow : Window
             s.BackdropMonitorScope = (BackdropScopeCombo.SelectedItem as NamedOption)?.Value ?? "ActiveMonitor";
             s.AnimationSpeed = (AnimSpeedCombo.SelectedItem as NamedOption)?.Value ?? "Normal";
 
-            s.CommandSpaceModifiers = CmdModCombo.SelectedItem as string ?? "Alt";
-            s.CommandSpaceKey = CmdKeyCombo.SelectedItem as string ?? "Space";
             s.AllowHotkeyFallback = AllowFallbackCheck.IsChecked == true;
-            s.RepositionModifiers = RepoModCombo.SelectedItem as string ?? "Alt+Shift";
-            s.RepositionKey = RepoKeyCombo.SelectedItem as string ?? "R";
-            s.ControlCenterModifiers = CcModCombo.SelectedItem as string ?? "Ctrl+Alt";
-            s.ControlCenterKey = CcKeyCombo.SelectedItem as string ?? "Space";
-            s.ShelfModifiers = ShelfModCombo.SelectedItem as string ?? "Alt+Shift";
-            s.ShelfKey = ShelfKeyCombo.SelectedItem as string ?? "S";
-            s.ClipboardModifiers = ClipModCombo.SelectedItem as string ?? "Alt";
-            s.ClipboardKey = ClipKeyCombo.SelectedItem as string ?? "V";
-            s.WorkspacesModifiers = WsModCombo.SelectedItem as string ?? "Alt+Shift";
-            s.WorkspacesKey = WsKeyCombo.SelectedItem as string ?? "W";
+            if (_legacyHotkeyCombosDirty)
+            {
+                s.CommandSpaceModifiers = CmdModCombo.SelectedItem as string ?? s.CommandSpaceModifiers;
+                s.CommandSpaceKey = CmdKeyCombo.SelectedItem as string ?? s.CommandSpaceKey;
+                s.RepositionModifiers = RepoModCombo.SelectedItem as string ?? s.RepositionModifiers;
+                s.RepositionKey = RepoKeyCombo.SelectedItem as string ?? s.RepositionKey;
+                s.ControlCenterModifiers = CcModCombo.SelectedItem as string ?? s.ControlCenterModifiers;
+                s.ControlCenterKey = CcKeyCombo.SelectedItem as string ?? s.ControlCenterKey;
+                s.ShelfModifiers = ShelfModCombo.SelectedItem as string ?? s.ShelfModifiers;
+                s.ShelfKey = ShelfKeyCombo.SelectedItem as string ?? s.ShelfKey;
+                s.ClipboardModifiers = ClipModCombo.SelectedItem as string ?? s.ClipboardModifiers;
+                s.ClipboardKey = ClipKeyCombo.SelectedItem as string ?? s.ClipboardKey;
+                s.WorkspacesModifiers = WsModCombo.SelectedItem as string ?? s.WorkspacesModifiers;
+                s.WorkspacesKey = WsKeyCombo.SelectedItem as string ?? s.WorkspacesKey;
+                s.ClearedGlobalShortcutIds?.Remove("global.command_space");
+                s.ClearedGlobalShortcutIds?.Remove("global.reposition_core");
+                s.ClearedGlobalShortcutIds?.Remove("global.control_center");
+                s.ClearedGlobalShortcutIds?.Remove("global.shelf");
+                s.ClearedGlobalShortcutIds?.Remove("global.clipboard");
+                s.ClearedGlobalShortcutIds?.Remove("global.workspaces");
+                _legacyHotkeyCombosDirty = false;
+            }
 
             s.ShowDynamicCore = ShowCoreCheck.IsChecked == true;
             s.DynamicCoreSizePreset = (CoreSizePresetCombo.SelectedItem as NamedOption)?.Value ?? "Normal";
@@ -1760,6 +1783,7 @@ public partial class SettingsWindow : Window
 
         LocalizationService.Instance.Language = lang;
         SettingsApplied?.Invoke();
+        _shortcutManagerStudioView?.RefreshAll();
         UpdateHotkeyStatusLabels();
         UpdateDwmStatusDisplays(_dwmStatusProvider?.Invoke(), EnableDwmCheck.IsChecked == true);
         RefreshPrivacyAndPerfMetrics();
@@ -2021,6 +2045,11 @@ public partial class SettingsWindow : Window
     {
         if (e.Key == Key.Escape)
         {
+            if (_shortcutManagerStudioView?.CancelRecordingIfActive() == true)
+            {
+                e.Handled = true;
+                return;
+            }
             e.Handled = true;
             Hide();
         }
@@ -2085,6 +2114,7 @@ public partial class SettingsWindow : Window
             }
         });
         SettingsApplied?.Invoke();
+        _shortcutManagerStudioView?.RefreshAll();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -2104,6 +2134,7 @@ public partial class SettingsWindow : Window
         _smartFoldersStudioView?.Dispose();
         _automationStudioView?.Dispose();
         _performanceOverlayStudioView?.Dispose();
+        _shortcutManagerStudioView?.Dispose();
         base.OnClosed(e);
     }
 }

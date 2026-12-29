@@ -24,11 +24,23 @@ public sealed record HotkeyRegistrationStatus(
     HotkeyBinding? ActiveBinding,
     string Message);
 
+public interface IGlobalHotkeySlotRegistrar
+{
+    HotkeyRegistrationStatus ApplySlot(string slotId, HotkeyBinding requested, bool enabled, bool allowFallback = false);
+    bool SuspendSlot(string slotId, string reason);
+    HotkeyRegistrationStatus RestoreSlot(string slotId);
+    bool IsSlotRegistered(string slotId);
+    bool IsSlotSuspended(string slotId);
+    HotkeyRegistrationStatus GetSlotStatus(string slotId);
+    IReadOnlyCollection<string> GetConfiguredEnabledSlotIds();
+}
+
 /// <summary>
 /// Manages Win32 global hotkeys with conflict detection, automatic safe fallback alternatives,
+/// per-slot runtime suspension/restoration (genuinely calling UnregisterHotKey/RegisterHotKey),
 /// and guaranteed clean unregistration on exit.
 /// </summary>
-public sealed class GlobalHotkeyService : IDisposable
+public sealed class GlobalHotkeyService : IGlobalHotkeySlotRegistrar, IDisposable
 {
     public const int CommandSpaceHotkeyId = 0x494B; // 'IK'
     public const int RepositionCoreHotkeyId = 0x4952; // 'IR'
@@ -53,6 +65,11 @@ public sealed class GlobalHotkeyService : IDisposable
         new("Ctrl+Shift", "Space"),
         new("Alt", "Q")
     ];
+
+    private sealed record SlotDesiredConfig(HotkeyBinding Requested, bool Enabled, bool AllowFallback);
+
+    private readonly Dictionary<string, SlotDesiredConfig> _slotConfigs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _suspendedSlots = new(StringComparer.OrdinalIgnoreCase);
 
     private HwndSource? _hwndSource;
     private bool _cmdRegistered;
@@ -139,6 +156,11 @@ public sealed class GlobalHotkeyService : IDisposable
 
     public HotkeyRegistrationStatus RegisterCommandSpaceHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
+        return RegisterSlotInternal("global.command_space", requested, enabled, allowFallback);
+    }
+
+    private HotkeyRegistrationStatus RegisterCommandSpaceHotkeyCore(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
+    {
         Initialize();
         UnregisterById(CommandSpaceHotkeyId, ref _cmdRegistered);
 
@@ -205,6 +227,11 @@ public sealed class GlobalHotkeyService : IDisposable
 
     public HotkeyRegistrationStatus RegisterRepositionHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
+        return RegisterSlotInternal("global.reposition_core", requested, enabled, allowFallback);
+    }
+
+    private HotkeyRegistrationStatus RegisterRepositionHotkeyCore(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
+    {
         Initialize();
         UnregisterById(RepositionCoreHotkeyId, ref _repositionRegistered);
 
@@ -266,6 +293,11 @@ public sealed class GlobalHotkeyService : IDisposable
     /// </summary>
     public HotkeyRegistrationStatus RegisterControlCenterHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
+        return RegisterSlotInternal("global.control_center", requested, enabled, allowFallback);
+    }
+
+    private HotkeyRegistrationStatus RegisterControlCenterHotkeyCore(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
+    {
         Initialize();
         UnregisterById(ControlCenterHotkeyId, ref _controlCenterRegistered);
 
@@ -321,205 +353,249 @@ public sealed class GlobalHotkeyService : IDisposable
         return ControlCenterStatus;
     }
 
-    public HotkeyRegistrationStatus RegisterShelfHotkey(HotkeyBinding requested, bool enabled = true)
+    public HotkeyRegistrationStatus RegisterShelfHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.shelf", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterClipboardHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.clipboard", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterWorkspacesHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.workspaces", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterCanvasEditHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.canvas_edit", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterAppSwitcherHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.app_switcher", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterUniversalPipHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.universal_pip", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterScreenCaptureHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.capture_studio", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterWindowPeekHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.window_peek", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterInstantReplaySaveHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.instant_replay", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus RegisterNotificationHubHotkey(HotkeyBinding requested, bool enabled = true) =>
+        RegisterSlotInternal("global.notification_hub", requested, enabled, allowFallback: false);
+
+    public HotkeyRegistrationStatus ApplySlot(string slotId, HotkeyBinding requested, bool enabled, bool allowFallback = false) =>
+        RegisterSlotInternal(slotId, requested, enabled, allowFallback);
+
+    public bool SuspendSlot(string slotId, string reason)
     {
-        Initialize();
-        UnregisterById(ShelfHotkeyId, ref _shelfRegistered);
-        if (!enabled)
+        if (_disposed || string.IsNullOrWhiteSpace(slotId)) return false;
+        string cleanReason = string.IsNullOrWhiteSpace(reason) ? "Suppressed" : reason.Trim();
+
+        bool wasRegistered = IsSlotRegistered(slotId);
+        bool alreadySuspended = _suspendedSlots.ContainsKey(slotId);
+        if (!wasRegistered && alreadySuspended)
         {
-            ShelfStatus = new(false, false, requested, null, "Disabled");
-            return ShelfStatus;
+            _suspendedSlots[slotId] = cleanReason;
+            return false;
         }
-        if (TryRegister(ShelfHotkeyId, requested, out int err))
-        {
-            _shelfRegistered = true;
-            ShelfStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return ShelfStatus;
-        }
-        ShelfStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return ShelfStatus;
+
+        // Only suspend slots that are configured enabled (or currently registered)
+        if (!wasRegistered && (!_slotConfigs.TryGetValue(slotId, out var cfg) || !cfg.Enabled))
+            return false;
+
+        UnregisterSlotById(slotId);
+        _suspendedSlots[slotId] = cleanReason;
+
+        var requested = _slotConfigs.TryGetValue(slotId, out var desired)
+            ? desired.Requested
+            : GetSlotStatus(slotId).Requested;
+        SetSlotStatus(slotId, new HotkeyRegistrationStatus(
+            IsRegistered: false,
+            UsedFallback: false,
+            Requested: requested,
+            ActiveBinding: null,
+            Message: $"Suspended ({cleanReason})"));
+        return true;
     }
 
-    public HotkeyRegistrationStatus RegisterClipboardHotkey(HotkeyBinding requested, bool enabled = true)
+    public HotkeyRegistrationStatus RestoreSlot(string slotId)
     {
-        Initialize();
-        UnregisterById(ClipboardHotkeyId, ref _clipboardRegistered);
-        if (!enabled)
-        {
-            ClipboardStatus = new(false, false, requested, null, "Disabled");
-            return ClipboardStatus;
-        }
-        if (TryRegister(ClipboardHotkeyId, requested, out int err))
-        {
-            _clipboardRegistered = true;
-            ClipboardStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return ClipboardStatus;
-        }
-        ClipboardStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return ClipboardStatus;
+        if (_disposed || string.IsNullOrWhiteSpace(slotId))
+            return GetSlotStatus(slotId);
+
+        bool wasSuspended = _suspendedSlots.Remove(slotId);
+        if (!_slotConfigs.TryGetValue(slotId, out var cfg))
+            return GetSlotStatus(slotId);
+
+        if (!cfg.Enabled)
+            return GetSlotStatus(slotId);
+
+        if (!wasSuspended && IsSlotRegistered(slotId))
+            return GetSlotStatus(slotId);
+
+        return ExecuteSlotRegistrationCore(slotId, cfg.Requested, cfg.Enabled, cfg.AllowFallback);
     }
 
-    public HotkeyRegistrationStatus RegisterWorkspacesHotkey(HotkeyBinding requested, bool enabled = true)
+    public bool IsSlotRegistered(string slotId) => slotId.ToLowerInvariant() switch
     {
-        Initialize();
-        UnregisterById(WorkspacesHotkeyId, ref _workspacesRegistered);
-        if (!enabled)
+        "global.command_space" => _cmdRegistered,
+        "global.reposition_core" => _repositionRegistered,
+        "global.control_center" => _controlCenterRegistered,
+        "global.shelf" => _shelfRegistered,
+        "global.clipboard" => _clipboardRegistered,
+        "global.workspaces" => _workspacesRegistered,
+        "global.canvas_edit" => _canvasEditRegistered,
+        "global.app_switcher" => _appSwitcherRegistered,
+        "global.universal_pip" => _universalPipRegistered,
+        "global.capture_studio" => _screenCaptureRegistered,
+        "global.instant_replay" => _instantReplaySaveRegistered,
+        "global.notification_hub" => _notificationHubRegistered,
+        "global.window_peek" => _windowPeekRegistered,
+        _ => false
+    };
+
+    public bool IsSlotSuspended(string slotId) => _suspendedSlots.ContainsKey(slotId);
+
+    public HotkeyRegistrationStatus GetSlotStatus(string slotId) => slotId.ToLowerInvariant() switch
+    {
+        "global.command_space" => CommandSpaceStatus,
+        "global.reposition_core" => RepositionStatus,
+        "global.control_center" => ControlCenterStatus,
+        "global.shelf" => ShelfStatus,
+        "global.clipboard" => ClipboardStatus,
+        "global.workspaces" => WorkspacesStatus,
+        "global.canvas_edit" => CanvasEditStatus,
+        "global.app_switcher" => AppSwitcherStatus,
+        "global.universal_pip" => UniversalPipStatus,
+        "global.capture_studio" => ScreenCaptureStatus,
+        "global.instant_replay" => InstantReplaySaveStatus,
+        "global.notification_hub" => NotificationHubStatus,
+        "global.window_peek" => WindowPeekStatus,
+        _ => new(false, false, new HotkeyBinding(string.Empty, string.Empty), null, "UnknownSlot")
+    };
+
+    public IReadOnlyCollection<string> GetConfiguredEnabledSlotIds() =>
+        _slotConfigs.Where(kv => kv.Value.Enabled && !string.IsNullOrWhiteSpace(kv.Value.Requested.Key))
+            .Select(kv => kv.Key)
+            .ToList();
+
+    private HotkeyRegistrationStatus RegisterSlotInternal(string slotId, HotkeyBinding requested, bool enabled, bool allowFallback)
+    {
+        bool effectiveEnabled = enabled && !string.IsNullOrWhiteSpace(requested.Key);
+        _slotConfigs[slotId] = new SlotDesiredConfig(requested, effectiveEnabled, allowFallback);
+
+        if (!effectiveEnabled)
         {
-            WorkspacesStatus = new(false, false, requested, null, "Disabled");
-            return WorkspacesStatus;
+            _suspendedSlots.Remove(slotId);
+            return ExecuteSlotRegistrationCore(slotId, requested, enabled: false, allowFallback: false);
         }
-        if (TryRegister(WorkspacesHotkeyId, requested, out int err))
+
+        if (_suspendedSlots.TryGetValue(slotId, out string? reason))
         {
-            _workspacesRegistered = true;
-            WorkspacesStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return WorkspacesStatus;
+            // Keep own global hotkey unregistered while suppressed for the active foreground app/Gaming Mode.
+            UnregisterSlotById(slotId);
+            var status = new HotkeyRegistrationStatus(false, false, requested, null, $"Suspended ({reason})");
+            SetSlotStatus(slotId, status);
+            return status;
         }
-        WorkspacesStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return WorkspacesStatus;
+
+        return ExecuteSlotRegistrationCore(slotId, requested, effectiveEnabled, allowFallback);
     }
 
-    public HotkeyRegistrationStatus RegisterCanvasEditHotkey(HotkeyBinding requested, bool enabled = true)
+    private HotkeyRegistrationStatus ExecuteSlotRegistrationCore(string slotId, HotkeyBinding requested, bool enabled, bool allowFallback) =>
+        slotId.ToLowerInvariant() switch
+        {
+            "global.command_space" => RegisterCommandSpaceHotkeyCore(requested, allowFallback, enabled),
+            "global.reposition_core" => RegisterRepositionHotkeyCore(requested, allowFallback, enabled),
+            "global.control_center" => RegisterControlCenterHotkeyCore(requested, allowFallback, enabled),
+            "global.shelf" => RegisterSimpleSlotCore(ShelfHotkeyId, ref _shelfRegistered, s => ShelfStatus = s, requested, enabled),
+            "global.clipboard" => RegisterSimpleSlotCore(ClipboardHotkeyId, ref _clipboardRegistered, s => ClipboardStatus = s, requested, enabled),
+            "global.workspaces" => RegisterSimpleSlotCore(WorkspacesHotkeyId, ref _workspacesRegistered, s => WorkspacesStatus = s, requested, enabled),
+            "global.canvas_edit" => RegisterSimpleSlotCore(CanvasEditHotkeyId, ref _canvasEditRegistered, s => CanvasEditStatus = s, requested, enabled),
+            "global.app_switcher" => RegisterSimpleSlotCore(AppSwitcherHotkeyId, ref _appSwitcherRegistered, s => AppSwitcherStatus = s, requested, enabled),
+            "global.universal_pip" => RegisterSimpleSlotCore(UniversalPipHotkeyId, ref _universalPipRegistered, s => UniversalPipStatus = s, requested, enabled),
+            "global.capture_studio" => RegisterSimpleSlotCore(ScreenCaptureHotkeyId, ref _screenCaptureRegistered, s => ScreenCaptureStatus = s, requested, enabled),
+            "global.instant_replay" => RegisterSimpleSlotCore(InstantReplaySaveHotkeyId, ref _instantReplaySaveRegistered, s => InstantReplaySaveStatus = s, requested, enabled),
+            "global.notification_hub" => RegisterSimpleSlotCore(NotificationHubHotkeyId, ref _notificationHubRegistered, s => NotificationHubStatus = s, requested, enabled),
+            "global.window_peek" => RegisterSimpleSlotCore(WindowPeekHotkeyId, ref _windowPeekRegistered, s => WindowPeekStatus = s, requested, enabled),
+            _ => new(false, false, requested, null, "UnknownSlot")
+        };
+
+    private HotkeyRegistrationStatus RegisterSimpleSlotCore(
+        int win32Id,
+        ref bool registeredFlag,
+        Action<HotkeyRegistrationStatus> assignStatus,
+        HotkeyBinding requested,
+        bool enabled)
     {
         Initialize();
-        UnregisterById(CanvasEditHotkeyId, ref _canvasEditRegistered);
-        if (!enabled)
+        UnregisterById(win32Id, ref registeredFlag);
+
+        if (!enabled || string.IsNullOrWhiteSpace(requested.Key))
         {
-            CanvasEditStatus = new(false, false, requested, null, "Disabled");
-            return CanvasEditStatus;
+            var disabled = new HotkeyRegistrationStatus(false, false, requested, null, "Disabled");
+            assignStatus(disabled);
+            return disabled;
         }
-        if (TryRegister(CanvasEditHotkeyId, requested, out int err))
+
+        if (IsRefusedReservedBinding(requested, out string refusedMsg))
         {
-            _canvasEditRegistered = true;
-            CanvasEditStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return CanvasEditStatus;
+            var refused = new HotkeyRegistrationStatus(false, false, requested, null, refusedMsg);
+            assignStatus(refused);
+            return refused;
         }
-        CanvasEditStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return CanvasEditStatus;
+
+        if (TryRegister(win32Id, requested, out int err))
+        {
+            registeredFlag = true;
+            var ok = new HotkeyRegistrationStatus(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
+            assignStatus(ok);
+            return ok;
+        }
+
+        var failed = new HotkeyRegistrationStatus(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
+        assignStatus(failed);
+        return failed;
     }
 
-    public HotkeyRegistrationStatus RegisterAppSwitcherHotkey(HotkeyBinding requested, bool enabled = true)
+    private void UnregisterSlotById(string slotId)
     {
-        Initialize();
-        UnregisterById(AppSwitcherHotkeyId, ref _appSwitcherRegistered);
-        if (!enabled)
+        switch (slotId.ToLowerInvariant())
         {
-            AppSwitcherStatus = new(false, false, requested, null, "Disabled");
-            return AppSwitcherStatus;
+            case "global.command_space": UnregisterById(CommandSpaceHotkeyId, ref _cmdRegistered); break;
+            case "global.reposition_core": UnregisterById(RepositionCoreHotkeyId, ref _repositionRegistered); break;
+            case "global.control_center": UnregisterById(ControlCenterHotkeyId, ref _controlCenterRegistered); break;
+            case "global.shelf": UnregisterById(ShelfHotkeyId, ref _shelfRegistered); break;
+            case "global.clipboard": UnregisterById(ClipboardHotkeyId, ref _clipboardRegistered); break;
+            case "global.workspaces": UnregisterById(WorkspacesHotkeyId, ref _workspacesRegistered); break;
+            case "global.canvas_edit": UnregisterById(CanvasEditHotkeyId, ref _canvasEditRegistered); break;
+            case "global.app_switcher": UnregisterById(AppSwitcherHotkeyId, ref _appSwitcherRegistered); break;
+            case "global.universal_pip": UnregisterById(UniversalPipHotkeyId, ref _universalPipRegistered); break;
+            case "global.capture_studio": UnregisterById(ScreenCaptureHotkeyId, ref _screenCaptureRegistered); break;
+            case "global.instant_replay": UnregisterById(InstantReplaySaveHotkeyId, ref _instantReplaySaveRegistered); break;
+            case "global.notification_hub": UnregisterById(NotificationHubHotkeyId, ref _notificationHubRegistered); break;
+            case "global.window_peek": UnregisterById(WindowPeekHotkeyId, ref _windowPeekRegistered); break;
         }
-        // Strictly refuse hijacking Windows native Alt+Tab
-        if (requested.DisplayLabel.Equals("ALT+TAB", StringComparison.OrdinalIgnoreCase))
-        {
-            AppSwitcherStatus = new(false, false, requested, null, "Refused: Windows Alt+Tab is always preserved");
-            return AppSwitcherStatus;
-        }
-        if (TryRegister(AppSwitcherHotkeyId, requested, out int err))
-        {
-            _appSwitcherRegistered = true;
-            AppSwitcherStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return AppSwitcherStatus;
-        }
-        AppSwitcherStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return AppSwitcherStatus;
     }
 
-    public HotkeyRegistrationStatus RegisterUniversalPipHotkey(HotkeyBinding requested, bool enabled = true)
+    private void SetSlotStatus(string slotId, HotkeyRegistrationStatus status)
     {
-        Initialize();
-        UnregisterById(UniversalPipHotkeyId, ref _universalPipRegistered);
-        if (!enabled)
+        switch (slotId.ToLowerInvariant())
         {
-            UniversalPipStatus = new(false, false, requested, null, "Disabled");
-            return UniversalPipStatus;
+            case "global.command_space": CommandSpaceStatus = status; break;
+            case "global.reposition_core": RepositionStatus = status; break;
+            case "global.control_center": ControlCenterStatus = status; break;
+            case "global.shelf": ShelfStatus = status; break;
+            case "global.clipboard": ClipboardStatus = status; break;
+            case "global.workspaces": WorkspacesStatus = status; break;
+            case "global.canvas_edit": CanvasEditStatus = status; break;
+            case "global.app_switcher": AppSwitcherStatus = status; break;
+            case "global.universal_pip": UniversalPipStatus = status; break;
+            case "global.capture_studio": ScreenCaptureStatus = status; break;
+            case "global.instant_replay": InstantReplaySaveStatus = status; break;
+            case "global.notification_hub": NotificationHubStatus = status; break;
+            case "global.window_peek": WindowPeekStatus = status; break;
         }
-        if (TryRegister(UniversalPipHotkeyId, requested, out int err))
-        {
-            _universalPipRegistered = true;
-            UniversalPipStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return UniversalPipStatus;
-        }
-        UniversalPipStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return UniversalPipStatus;
-    }
-
-    public HotkeyRegistrationStatus RegisterScreenCaptureHotkey(HotkeyBinding requested, bool enabled = true)
-    {
-        Initialize();
-        UnregisterById(ScreenCaptureHotkeyId, ref _screenCaptureRegistered);
-        if (!enabled)
-        {
-            ScreenCaptureStatus = new(false, false, requested, null, "Disabled");
-            return ScreenCaptureStatus;
-        }
-        if (TryRegister(ScreenCaptureHotkeyId, requested, out int err))
-        {
-            _screenCaptureRegistered = true;
-            ScreenCaptureStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return ScreenCaptureStatus;
-        }
-        ScreenCaptureStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return ScreenCaptureStatus;
-    }
-
-    public HotkeyRegistrationStatus RegisterWindowPeekHotkey(HotkeyBinding requested, bool enabled = true)
-    {
-        Initialize();
-        UnregisterById(WindowPeekHotkeyId, ref _windowPeekRegistered);
-        if (!enabled)
-        {
-            WindowPeekStatus = new(false, false, requested, null, "Disabled");
-            return WindowPeekStatus;
-        }
-        if (requested.DisplayLabel.Equals("ALT+TAB", StringComparison.OrdinalIgnoreCase))
-        {
-            WindowPeekStatus = new(false, false, requested, null, "Refused: Windows Alt+Tab is always preserved");
-            return WindowPeekStatus;
-        }
-        if (TryRegister(WindowPeekHotkeyId, requested, out int err))
-        {
-            _windowPeekRegistered = true;
-            WindowPeekStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return WindowPeekStatus;
-        }
-        WindowPeekStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return WindowPeekStatus;
-    }
-
-    public HotkeyRegistrationStatus RegisterInstantReplaySaveHotkey(HotkeyBinding requested, bool enabled = true)
-    {
-        Initialize();
-        UnregisterById(InstantReplaySaveHotkeyId, ref _instantReplaySaveRegistered);
-        if (!enabled)
-        {
-            InstantReplaySaveStatus = new(false, false, requested, null, "Disabled");
-            return InstantReplaySaveStatus;
-        }
-        if (TryRegister(InstantReplaySaveHotkeyId, requested, out int err))
-        {
-            _instantReplaySaveRegistered = true;
-            InstantReplaySaveStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return InstantReplaySaveStatus;
-        }
-        InstantReplaySaveStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return InstantReplaySaveStatus;
-    }
-
-    public HotkeyRegistrationStatus RegisterNotificationHubHotkey(HotkeyBinding requested, bool enabled = true)
-    {
-        Initialize();
-        UnregisterById(NotificationHubHotkeyId, ref _notificationHubRegistered);
-        if (!enabled)
-        {
-            NotificationHubStatus = new(false, false, requested, null, "Disabled");
-            return NotificationHubStatus;
-        }
-        if (TryRegister(NotificationHubHotkeyId, requested, out int err))
-        {
-            _notificationHubRegistered = true;
-            NotificationHubStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
-            return NotificationHubStatus;
-        }
-        NotificationHubStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
-        return NotificationHubStatus;
     }
 
     /// <summary>

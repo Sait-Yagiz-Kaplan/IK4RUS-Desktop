@@ -111,3 +111,18 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Test corner placement, scale, opacity, graph history, units (°C/°F, GiB/MiB), negative-origin portrait & mixed-DPI clamping, and monitor disconnect fallback to the primary display.
 - [ ] Enable optional click-through (`WS_EX_TRANSPARENT`), confirm clicks pass cleanly to underlying windows without stealing focus, and verify explicit reversible recovery via Settings **Restore Interactive** or Command Space `> overlay interactive`.
 - [ ] Test all three Gaming Mode policies (`SuspendOverlay`, `ThrottleLowOverhead`, `KeepActive`) plus Lock/Screen-Off suspension -> confirm `SuspendOverlay` hides & unsubscribes telemetry, `ThrottleLowOverhead` suppresses graphs & throttles refresh >= 2000ms, and Screen-Off/Lock unconditionally suspends telemetry.
+
+## V3.0-DEV.8 Live Verification Items (Central Shortcut Management & Compatibility)
+
+### 17. Live Win32 `RegisterHotKey` Probing, Runtime Release/Restore & External Apps
+- [ ] Run **Probe OS (`RegisterHotKey`)** inside Settings -> Shortcuts in an interactive Windows 11 desktop session outside the sandbox (sandbox returns Win32 error `5 / ERROR_ACCESS_DENIED`) -> confirm `Available` vs `Occupied (1409)` distinction against real running apps (e.g. PowerToys Run on `Alt+Space`, NVIDIA/AMD overlays, Discord, Steam).
+- [ ] Enable an opt-in per-app rule (e.g. VS Code `code.exe` preset with `global.clipboard` released and optional `BoundProfileId = developer`) -> focus VS Code, confirm `Alt+V` opens VS Code's native View menu (not IK4RUS Clipboard) and `developer` profile activates automatically (unless manually overridden); switch focus away -> confirm `Alt+V` re-registers cleanly in IK4RUS and prior automatic profile restores.
+- [ ] Simulate an external app claiming a released hotkey while IK4RUS has it suspended -> confirm `SlotRestoreFailed` surfaces an honest TR/EN notification instead of silently failing.
+- [ ] Toggle a per-app rule OFF/ON independently in Settings -> confirm suppressed hotkeys immediately restore when disabled and re-suppress when re-enabled without deleting the rule.
+
+### 18. Live Turkish Q / Turkish F AltGr Typing & Editable Module-Local Shortcuts
+- [ ] On a live Windows 11 session set to **TR-Q (`0000041F`)** and **TR-F (`0001041F`)**, verify AltGr typing (`@`, `€`, `₺`, `{`, `[`, `]`, `}`, `\`, `|`, `~`) works reliably in Notepad / VS Code / Browser while IK4RUS global hotkeys are active, and verify `ShortcutManagerStudioView` detects the active KLID accurately.
+- [ ] Record and rebind global and editable module-local shortcuts (`CommandSpace` Favorite/CopyPath/OpenFolder, `Clipboard` PlainPaste/SendToShelf, `AppSwitcher` window actions, `DesktopCanvas` group/duplicate/distribute) using physical keyboard input -> confirm `Esc` cancels recording without closing Settings, rebindings trigger cleanly only when the respective IK4RUS window is focused, and fixed dialog-navigation keys (`Esc`, `Enter`, `Tab`, `Arrows`) remain intact.
+
+### 19. Live Physical Pointer Arbitration & Native Input Preservation
+- [ ] With Quick Wheel, Mouse Gestures, Smart Corners, and Spotlight Cursor enabled in a real desktop session, test quick right-click context menus, quick middle-click browser tab open/close, middle-button drag/pan in CAD/browser, left-drag + right-click cancel, browser Back/Forward (`XButton1`/`XButton2`), and per-app `SuspendPointerTriggers` (e.g. Steam preset) to confirm native pointer inputs pass through unconsumed.

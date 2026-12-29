@@ -384,6 +384,12 @@ public sealed record MouseGestureExecutionEvent(
 public sealed class SharedPointerCoordinator : IIk4rusService
 {
     public const int MaxStrokePoints = 256;
+    /// <summary>
+    /// If the user drags more than this distance (in DIP) BEFORE Quick Wheel's HoldThresholdMs elapses
+    /// (and Mouse Gestures is not sharing the trigger), cancel the Quick Wheel hold so native drags
+    /// (middle-button pan/orbit, right-button drag) pass through unconsumed.
+    /// </summary>
+    public const double HoldMoveCancelDip = 18.0;
 
     private readonly object _gate = new();
     private readonly IPointerInputSource _inputSource;
@@ -392,6 +398,7 @@ public sealed class SharedPointerCoordinator : IIk4rusService
     private readonly MouseGestureService _mouseGestures;
     private readonly SmartCornersService _smartCorners;
     private readonly SpotlightCursorService _spotlightCursor;
+    private readonly Func<string?, bool>? _isAppPointerSuppressed;
     private readonly DispatcherTimer? _conditionalTimer;
 
     private IQuickWheelActionExecutor? _actionExecutor;
@@ -478,7 +485,8 @@ public sealed class SharedPointerCoordinator : IIk4rusService
         SmartCornersService smartCorners,
         SpotlightCursorService spotlightCursor,
         IQuickWheelActionExecutor? actionExecutor = null,
-        Dispatcher? uiDispatcher = null)
+        Dispatcher? uiDispatcher = null,
+        Func<string?, bool>? isAppPointerSuppressed = null)
     {
         _inputSource = inputSource;
         _env = environmentProvider;
@@ -487,6 +495,7 @@ public sealed class SharedPointerCoordinator : IIk4rusService
         _smartCorners = smartCorners;
         _spotlightCursor = spotlightCursor;
         _actionExecutor = actionExecutor;
+        _isAppPointerSuppressed = isAppPointerSuppressed;
 
         _inputSource.PointerEventReceived += OnPointerEvent;
 
@@ -662,6 +671,7 @@ public sealed class SharedPointerCoordinator : IIk4rusService
 
         lock (_gate)
         {
+            bool otherButtonAlreadyHeld = _pressedButtonsMask != 0;
             SetButtonBitLocked(ev.Button, down: true);
 
             // Reset Smart Corner dwell and Spotlight shake buffer on any button press
@@ -681,9 +691,17 @@ public sealed class SharedPointerCoordinator : IIk4rusService
                 return false;
             }
 
+            // Preserve native multi-button drag/drop interactions (e.g., Left drag + Right-click cancel):
+            // never arm a new hold/gesture trigger while another mouse button is already pressed.
+            if (otherButtonAlreadyHeld)
+                return false;
+
             var mon = _env.GetMonitorAt(ev.ScreenX, ev.ScreenY);
             if (mon is null) return false;
             var fg = _env.GetForegroundContext(mon);
+
+            if (IsAppPointerSuppressed(fg.ProcessName))
+                return false;
 
             bool wheelImmediateChord = false;
             bool wheelMatches = _quickWheel.IsEnabled &&
@@ -768,6 +786,15 @@ public sealed class SharedPointerCoordinator : IIk4rusService
                     {
                         _pendingCanOpenWheel = false;
                     }
+                    // If Quick Wheel is NOT sharing with Gestures and user intentionally drags > HoldMoveCancelDip
+                    // BEFORE HoldThresholdMs (e.g. middle-button CAD/browser pan or right-drag), cancel hold so
+                    // Quick Wheel never steals a native drag operation!
+                    else if (!_pendingCanRunGesture &&
+                             (ev.TimestampMs - _pendingPressMs) < cfg.HoldThresholdMs &&
+                             movedDip >= HoldMoveCancelDip)
+                    {
+                        _pendingCanOpenWheel = false;
+                    }
                     else if ((ev.TimestampMs - _pendingPressMs) >= cfg.HoldThresholdMs)
                     {
                         if (_quickWheel.OpenSessionAt(
@@ -804,6 +831,11 @@ public sealed class SharedPointerCoordinator : IIk4rusService
             if (mon is not null)
             {
                 var fg = _env.GetForegroundContext(mon);
+                if (IsAppPointerSuppressed(fg.ProcessName))
+                {
+                    _smartCorners.ResetTracking();
+                    return false;
+                }
 
                 if (_smartCorners.IsEnabled)
                 {
@@ -1000,9 +1032,9 @@ public sealed class SharedPointerCoordinator : IIk4rusService
             case GestureActivationTrigger.RightButtonHold:
                 return button == PointerButton.Right && modifiers == PointerModifierFlags.None;
             case GestureActivationTrigger.XButton1Hold:
-                return button == PointerButton.XButton1;
+                return button == PointerButton.XButton1 && modifiers == PointerModifierFlags.None;
             case GestureActivationTrigger.XButton2Hold:
-                return button == PointerButton.XButton2;
+                return button == PointerButton.XButton2 && modifiers == PointerModifierFlags.None;
             case GestureActivationTrigger.AltRightClick:
                 isImmediateChord = true;
                 return button == PointerButton.Right && modifiers.HasFlag(PointerModifierFlags.Alt);
@@ -1013,6 +1045,14 @@ public sealed class SharedPointerCoordinator : IIk4rusService
             default:
                 return false;
         }
+    }
+
+    private bool IsAppPointerSuppressed(string? foregroundProcessName)
+    {
+        if (_isAppPointerSuppressed is null || string.IsNullOrWhiteSpace(foregroundProcessName))
+            return false;
+        try { return _isAppPointerSuppressed(foregroundProcessName); }
+        catch { return false; }
     }
 
     private void SetButtonBitLocked(PointerButton btn, bool down)

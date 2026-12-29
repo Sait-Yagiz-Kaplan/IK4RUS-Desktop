@@ -11,11 +11,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>IK4RUS.Desktop</AssemblyName>
     <RootNamespace>IK4RUS.Desktop</RootNamespace>
-    <Version>3.0.0-dev.7</Version>
+    <Version>3.0.0-dev.8</Version>
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
     <FileVersion>3.0.0.0</FileVersion>
     <Product>IK4RUS Desktop</Product>
-    <Description>IK4RUS Desktop V3.0-DEV.7 — Quick Wheel Nested Submenu Visual Editor &amp; Workspace Memory Startup Prompt / Authorized Restore</Description>
+    <Description>IK4RUS Desktop V3.0-DEV.8 — Central Shortcut Management, Compatibility, Conflict Avoidance &amp; Runtime Release/Restore</Description>
     <Deterministic>true</Deterministic>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))=/ik4rus-v3</PathMap>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

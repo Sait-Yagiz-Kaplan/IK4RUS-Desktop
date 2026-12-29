@@ -785,23 +785,27 @@ public sealed class DesktopCanvasWindow : Window, IDisposable
             _controller.Paste();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.D)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.canvas.duplicate", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             _controller.DuplicateSelected();
             e.Handled = true;
         }
-        else if (ctrl && e.Key == Key.G)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.canvas.ungroup", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
-            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) _controller.UngroupSelected();
-            else _controller.GroupSelected();
+            _controller.UngroupSelected();
             e.Handled = true;
         }
-        else if (ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && e.Key == Key.H)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.canvas.group", e.Key, e.SystemKey, Keyboard.Modifiers))
+        {
+            _controller.GroupSelected();
+            e.Handled = true;
+        }
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.canvas.distribute_h", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             _controller.DistributeSelectedHorizontally();
             e.Handled = true;
         }
-        else if (ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && e.Key == Key.V)
+        else if (IK4RUS.Desktop.Core.Hotkeys.LocalShortcutRuntime.Matches("local.canvas.distribute_v", e.Key, e.SystemKey, Keyboard.Modifiers))
         {
             _controller.DistributeSelectedVertically();
             e.Handled = true;

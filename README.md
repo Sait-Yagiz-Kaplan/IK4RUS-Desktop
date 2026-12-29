@@ -2,7 +2,7 @@
 
 A native, customizable Windows desktop experience built with C#, .NET 8, WPF and Windows APIs. Runs alongside Explorer instead of replacing the Windows shell.
 
-**Version: V3.0-DEV.7 (development preview — NOT a stable release).**
+**Version: V3.0-DEV.8 (development preview — NOT a stable release).**
 
 ## Features
 
@@ -32,6 +32,10 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
   - **#14 Automation Studio:** local no-code typed trigger/condition/action rules, strictly allowlisted IK4RUS actions, dry-run preview, version-bound desktop impact authorization, strict JSON import validation, loop/self-event/cooldown guards & reversible undo
   - **#15 Performance Overlay:** lightweight opt-in HUD sharing the single `SystemMonitorService` stream, configurable sensors/position/scale/opacity/refresh/history/units, reversible click-through, Gaming Mode policies & honest FPS scope (zero game injection/hooks/drivers)
   - **#16 Quick Wheel:** 4/6/8/12 radial wedges around cursor, nested submenus (with full nested submenu child wedge visual editor, breadcrumb/back & depth guard), app profiles & validated safe actions
+- **V3.0-DEV.8 Central Shortcut Management, Compatibility & Conflict Avoidance:**
+  - Unified searchable `ShortcutManagerStudioView` (`Settings -> Shortcuts`) covering all 13 global hotkeys, 15 editable actionable module-local shortcuts (per-scope duplicate checked), customizable non-global pointer/Explorer/Dynamic Core bindings, and explicitly labeled fixed accessibility/dialog-navigation keys
+  - Layout & AltGr (`Ctrl+Alt`) compatibility evaluation (`TR-Q`, `TR-F`, `EN-US`), hard-reserved Windows combo refusal, honest `AppLocalConflictsUnknown` status, disposable `RegisterHotKey` OS probe, and non-mutating safe alternative suggestions
+  - Event-driven runtime hotkey release/restore (`Win32ForegroundWindowChangeSource` `EVENT_SYSTEM_FOREGROUND`, zero polling, zero global keyboard hook), opt-in per-app rules with independent enable/disable, pointer suppression, and Smart Profile binding, opt-in Gaming Mode hotkey release/restore, transactional rollback, and strict DI Dry-Run JSON import/export (see [SHORTCUT_CONFLICT_REPORT.md](SHORTCUT_CONFLICT_REPORT.md))
 
 ## Build & Runtime
 
@@ -56,10 +60,11 @@ dotnet run --project tests/IK4RUS.Desktop.Tests/IK4RUS.Desktop.Tests.csproj -c R
 
 ## Development status & honest restrictions
 
-The `V3.0-DEV.7` development preview preserves the `V2.0-DEV.6` baseline (`160 PASS`) and reaches **`194 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**) across all 16 V3.0 modules using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, `LIVE_TEST_PENDING.md`, and `PUBLISH_READINESS_AUDIT.md`). Controlled fixtures are **not** proof of live desktop behavior.
+The `V3.0-DEV.8` development preview preserves the `V3.0-DEV.7` baseline (`194 PASS`) and reaches **`204 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**) across all 16 V3.0 modules plus central shortcut management using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `SHORTCUT_CONFLICT_REPORT.md`, `V3_SCOPE_MATRIX.md`, `LIVE_TEST_PENDING.md`, and `PUBLISH_READINESS_AUDIT.md`). Controlled fixtures are **not** proof of live desktop behavior.
 
-Known honest limitations & platform boundaries in `V3.0-DEV.7`:
-- **All 16 V3.0 modules remain `LIVE_TEST_PENDING`** until verified in an interactive Windows 11 desktop session.
+Known honest limitations & platform boundaries in `V3.0-DEV.8`:
+- **All 16 V3.0 modules + V3.0-DEV.8 live hotkey/AltGr/mouse checks remain `LIVE_TEST_PENDING`** until verified in an interactive Windows 11 desktop session.
+- **Third-Party App-Local Shortcuts:** Win32 `RegisterHotKey` can only probe the OS global hotkey table; app-local shortcuts inside VS Code, browsers, IDEs, games, or external `WH_KEYBOARD_LL` hooks cannot be enumerated via Windows API and are always surfaced honestly as **App-Local Unknown**.
 - **Performance Overlay (#15) Game FPS:** Displays `Unavailable (N/A)` by default because IK4RUS performs zero game injection, hooks, drivers, or admin elevation; WPF UI ticks are never presented as game FPS.
 - **Universal Preview (#12) Direct Desktop:** Triggers only inside Windows File Explorer windows (`CabinetWClass`/`ExploreWClass`), not directly on desktop shell icons (`Progman`/`WorkerW`).
 - **Ambient Lighting (#13) Hardware DRM:** Fails closed on WDA-protected and unverifiable windows, but Windows GDI/DWM cannot universally detect hardware/HDCP-only video overlays without WDA flags — stop Ambient Lighting manually during hardware-DRM playback.
