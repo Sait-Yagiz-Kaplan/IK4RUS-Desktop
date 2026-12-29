@@ -305,6 +305,7 @@ internal sealed class VisualizerWidgetView : IWidgetView
     private readonly Button _styleChip;
     private readonly Ik4rusServiceHub _hub;
     private IDisposable? _sub;
+    private bool _disposed;
     private WidgetInstanceConfig _cfg;
     private WidgetThemeBrushes _theme = WidgetThemeBrushes.Current();
 
@@ -348,12 +349,14 @@ internal sealed class VisualizerWidgetView : IWidgetView
 
     private void OnActivePresetChanged(VisualizerPreset preset)
     {
+        if (_disposed) return;
         if (!_cfg.CustomSettings.ContainsKey("presetId"))
             _viz.Dispatcher.BeginInvoke(() => ApplyPresetAndResubscribe(preset));
     }
 
     private void ApplyActivePreset()
     {
+        if (_disposed) return;
         string? customPresetId = _cfg.CustomSettings.GetValueOrDefault("presetId");
         var preset = _hub.VisualizerPresets.GetById(customPresetId) ?? _hub.VisualizerPresets.ActivePreset;
         if (string.Equals(_cfg.CustomSettings.GetValueOrDefault("orientation"), "vertical", StringComparison.OrdinalIgnoreCase))
@@ -363,12 +366,14 @@ internal sealed class VisualizerWidgetView : IWidgetView
 
     private void ApplyPresetAndResubscribe(VisualizerPreset preset)
     {
+        if (_disposed || _hub.AudioSpectrum.State == ServiceLifecycleState.Disposed) return;
         _styleChip.Content = preset.Style.ToString();
         _viz.ApplyPreset(preset);
         _sub?.Dispose();
         _sub = _hub.AudioSpectrum.Subscribe(_cfg.InstanceId, frame =>
         {
-            _viz.Dispatcher.BeginInvoke(() => _viz.UpdateFrame(frame.ExpandedBands, frame.Waveform, frame.IsSilent));
+            if (_disposed) return;
+            _viz.Dispatcher.BeginInvoke(() => { if (!_disposed) _viz.UpdateFrame(frame.ExpandedBands, frame.Waveform, frame.IsSilent); });
         }, desiredFps: preset.TargetFps);
     }
 
@@ -385,6 +390,8 @@ internal sealed class VisualizerWidgetView : IWidgetView
     public void Resume() { }
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _hub.VisualizerPresets.ActivePresetChanged -= OnActivePresetChanged;
         _sub?.Dispose();
         _sub = null;

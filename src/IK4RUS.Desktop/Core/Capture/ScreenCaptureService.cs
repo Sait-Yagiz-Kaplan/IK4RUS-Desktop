@@ -36,15 +36,26 @@ public sealed class Win32SafeCaptureBackend : IScreenCaptureBackend
         {
             if (GetWindowDisplayAffinity(hwnd, out uint affinity))
                 return affinity != WDA_NONE;
+            // Fail closed: if display affinity cannot be queried on a live window (e.g. elevated/PPL/UIPI),
+            // treat as protected rather than silently permitting capture.
+            return true;
         }
-        catch { }
-        return false;
+        catch
+        {
+            return true;
+        }
     }
 
     public CaptureResult CaptureRect(CapturePixelRect rect, CaptureMode mode, bool includeCursor)
     {
         if (!rect.IsValid)
             return new CaptureResult(false, null, rect, mode, false, "Invalid capture region dimensions.");
+
+        var prot = Ambient.Win32DesktopAmbientSampler.CheckRectForProtectedWindows(
+            rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height);
+        if (prot.ShouldBlockCapture)
+            return new CaptureResult(false, null, rect, mode, true,
+                $"Capture blocked by protected-content fail-closed guard ({prot.Reason}).");
 
         IntPtr hdcScreen = IntPtr.Zero;
         IntPtr hdcMem = IntPtr.Zero;

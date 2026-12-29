@@ -1,5 +1,19 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.4 (Development Preview — Unreleased)
+- **DEV.3 Protected Capture Fail-Closed Hardening:**
+  - Hardened `Win32DesktopAmbientSampler`, `Win32SafeCaptureBackend`, and `Win32WindowTrackerBackend` to fail closed whenever display affinity, intersecting window bounds, or window enumeration cannot be reliably verified (e.g., elevated/PPL/UIPI windows), and added honest hardware/HDCP overlay limitation transparency in UI and documentation.
+- **Window Peek (Feature #7 — Complete Focusless DWM Live Preview):**
+  - Added `WindowPeekService`, focusless non-activating `WindowPeekOverlayWindow` (`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW`, reusing `DwmThumbnailSession` and shared `WindowTrackerService`), explicit hover dwell + keyboard shortcut cycle (`Alt+Shift+K`), strict DRM/protected-window blocking (zero DWM registration, zero fallback capture), automatic cleanup on target close / monitor disconnect / Gaming Mode / Fullscreen / Screen-Off / disable / dispose, DPI-safe negative-origin/portrait clamping, Dock hover integration, `WindowPeekStudioView` (strict OFF default, TR/EN), and Command Space `> window peek` / `> pencere onizleme`.
+- **Universal Preview (Feature #12 — Expanded Safe Local Read-Only Inspection):**
+  - Reused and strengthened V2 Explorer Space guard (`AutoSuggestBox`, `Rename`, text/search/caret/modifier/non-Explorer exclusions; never consumes Space globally).
+  - Expanded safe local formats: bounded WIC images incl. TIFF/ICO (`<=2048px`, `<=16 MiB` decode budget, zero file lock), bounded RFC-4180 CSV/TSV table view, read-only ZIP archive listing with path-traversal warnings (zero extraction), XXE/DTD-prohibited XML/XAML/SVG, inert HTML/source with binary NUL detection, local WAV/MP4 metadata without automatic playback, expanded blocked executables/macros (disabling Open Default), UNC/HTTP network block, DPI-safe positioning, full TR/EN localization, `UniversalPreviewStudioView`, and Command Space `> universal preview` / `> evrensel onizleme`.
+- **Smart Folders (Feature #11 — Safe Preview-First, Explicit Approval & Durable Conflict-Aware Undo):**
+  - Added `SmartFoldersService`, `SmartFolderPathGuard`, and `SmartFoldersStudioView` with strict OFF default and empty authorized roots by default (never scans Downloads or private folders unless user explicitly chooses a folder).
+  - Implemented prioritized user-defined rules, concrete `Source -> Destination` dry-run preview, single-use expiring approval token, per-file TOCTOU revalidation (path/reparse/symlink/junction/UNC/reserved-name/traversal/root-escape/collision + SHA-256 fingerprint) right before every move, ZERO deletion, durable bounded undo journal with conflict-aware refusal on modified files or occupied original targets, honest partial commit/undo reporting, safe opt-in event-driven preview-only watching with bounded debounce, and Command Space `> smart folders` / `> smart folders undo`.
+- **Lifecycle Polish:** Fixed queued `Dispatcher.BeginInvoke` post-dispose subscription race in `VisualizerWidgetView` and `VisualizerStudioView`.
+- **Verification:** Expanded automated suite to `185 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED` (+ Pure Headless Non-UI `10 PASS, 0 FAIL`), with `0 Warnings, 0 Errors`.
+
 ## V3.0-DEV.3 (Development Preview — Unreleased)
 - **Workspace Memory (Feature #5 — Complete Safe Opt-In Session Restore):**
   - Extended restart-safe persistence with full multi-monitor/DPI/Normal/Maximized geometry (strictly zero HWNDs or PIDs on disk).

@@ -24,10 +24,13 @@ using IK4RUS.Desktop.Shell.Onboarding;
 using IK4RUS.Desktop.Shell.Profiles;
 using IK4RUS.Desktop.Shell.Ambient;
 using IK4RUS.Desktop.Shell.Gaming;
+using IK4RUS.Desktop.Shell.QuickPreview;
 using IK4RUS.Desktop.Shell.QuickWheel;
+using IK4RUS.Desktop.Shell.SmartFolders;
 using IK4RUS.Desktop.Shell.Spaces;
 using IK4RUS.Desktop.Shell.VisualizerStudio;
 using IK4RUS.Desktop.Shell.Wallpaper;
+using IK4RUS.Desktop.Shell.Windows;
 
 namespace IK4RUS.Desktop.Shell.SettingsUi;
 
@@ -75,12 +78,18 @@ public partial class SettingsWindow : Window
     private QuickWheelStudioView? _quickWheelStudioView;
     private GamingModeStudioView? _gamingModeStudioView;
     private AmbientLightingStudioView? _ambientLightingStudioView;
+    private WindowPeekStudioView? _windowPeekStudioView;
+    private UniversalPreviewStudioView? _universalPreviewStudioView;
+    private SmartFoldersStudioView? _smartFoldersStudioView;
 
     public V3WorkspaceSuiteView? V3WorkspaceSuite => _v3WorkspaceSuiteView;
     public QuickWheelStudioView? QuickWheelStudio => _quickWheelStudioView;
     public GamingModeStudioView? GamingModeStudio => _gamingModeStudioView;
     public AmbientLightingStudioView? AmbientLightingStudio => _ambientLightingStudioView;
     public WallpaperStudioView? WallpaperStudio => _wallpaperStudioView;
+    public WindowPeekStudioView? WindowPeekStudio => _windowPeekStudioView;
+    public UniversalPreviewStudioView? UniversalPreviewStudio => _universalPreviewStudioView;
+    public SmartFoldersStudioView? SmartFoldersStudio => _smartFoldersStudioView;
     private readonly ObservableCollection<CustomCommandEntry> _customCommands = [];
     private readonly ObservableCollection<CoreSlotItem> _coreSlots = [];
     private readonly ObservableCollection<UserAliasItem> _userAliases = [];
@@ -285,6 +294,10 @@ public partial class SettingsWindow : Window
         AboutVersionText.Text = $"{AppVersionInfo.DisplayVersion} ({AppVersionInfo.FullVersion})";
         ThemeStudio.ThemeAppliedNotification += msg => NotificationRequested?.Invoke(msg);
 
+        _universalPreviewStudioView = new UniversalPreviewStudioView(_settingsStore);
+        _universalPreviewStudioView.ConfigUpdated += () => SettingsApplied?.Invoke();
+        UniversalPreviewStudioHost.Content = _universalPreviewStudioView;
+
         if (_serviceHub is not null)
         {
             ThemeStudio.AttachProfileService(_serviceHub.Profiles);
@@ -393,6 +406,16 @@ public partial class SettingsWindow : Window
             _quickWheelStudioView.ConfigUpdated += SyncV3SuiteToSettings;
             _quickWheelStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             QuickWheelStudioHost.Content = _quickWheelStudioView;
+
+            _windowPeekStudioView = new WindowPeekStudioView(_serviceHub.WindowPeek);
+            _windowPeekStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _windowPeekStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            WindowPeekStudioHost.Content = _windowPeekStudioView;
+
+            _smartFoldersStudioView = new SmartFoldersStudioView(_serviceHub.SmartFolders);
+            _smartFoldersStudioView.ConfigUpdated += SyncV3SuiteToSettings;
+            _smartFoldersStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+            SmartFoldersStudioHost.Content = _smartFoldersStudioView;
         }
 
         LocalizationService.Instance.LanguageChanged += ApplyLocalizedTexts;
@@ -411,10 +434,10 @@ public partial class SettingsWindow : Window
             new("core", NavCore, "dynamic core kapsul saat boyut kucuk buyuk konum ust sol sag hover oyun game mode tam ekran tekerlek ses bildirim notification hub sessiz kuyruk quiet winrt"),
             new("media", NavMedia, "medya media muzik music album sync gorsellestirici visualizer wasapi fps bant duraklatma audio focus ses odagi ducking oncelik haric discord lyrics sarki sozu lrclib lrc capture ekran goruntusu ocr recorder kayit video replay instant aac"),
             new("command_space", NavCommandSpace, "command space uygulamalar apps indeks ozel komutlar birim hesaplayici fuzzy"),
-            new("shelf", NavShelf, "shelf raf dosya surukle kenar referans alt+shift+s downloads indirilenler zip"),
+            new("shelf", NavShelf, "shelf raf dosya surukle kenar referans alt+shift+s downloads indirilenler zip smart folders akilli klasor klasorler duzenle kural rules undo geri al"),
             new("clipboard", NavClipboard, "clipboard pano gecmis dpapi sifreli gizli incognito parola haric tutma limit gun alt+v"),
-            new("quick_preview", NavQuickPreview, "quick preview hizli onizleme explorer space pdf png mp4 klasor"),
-            new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail layout hafiza spaces alan desktop space workspace memory"),
+            new("quick_preview", NavQuickPreview, "quick preview universal preview evrensel onizleme hizli onizleme explorer space pdf png mp4 csv zip klasor"),
+            new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail window peek pencere onizleme layout hafiza spaces alan desktop space workspace memory"),
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
             new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
@@ -744,7 +767,11 @@ public partial class SettingsWindow : Window
             NotifHubRetentionSlider.Value = Math.Clamp(s.NotificationHubRetentionDays, 1, 90);
             NotifHubMaxItemsSlider.Value = Math.Clamp(s.NotificationHubMaxItems, 20, 1000);
             EnableWinNotifBridgeCheck.IsChecked = s.EnableWindowsNotificationBridge;
-            if (_serviceHub is not null)
+            _universalPreviewStudioView = new UniversalPreviewStudioView(_settingsStore);
+        _universalPreviewStudioView.ConfigUpdated += () => SettingsApplied?.Invoke();
+        UniversalPreviewStudioHost.Content = _universalPreviewStudioView;
+
+        if (_serviceHub is not null)
             {
                 var bridge = _serviceHub.NotificationHub.GetWindowsBridgeStatus();
                 NotifHubBridgeDiagText.Text = LocalizationService.Instance.IsTurkish ? bridge.DiagnosticTr : bridge.DiagnosticEn;
@@ -1987,6 +2014,19 @@ public partial class SettingsWindow : Window
                 s.AmbientLightingScope = ambCfg.Scope.ToString();
                 s.AmbientLightingSampleRateHz = ambCfg.SampleRateHz;
             }
+            if (_serviceHub.HasCreatedWindowPeek)
+            {
+                var peekCfg = _serviceHub.WindowPeek.GetConfig();
+                s.EnableWindowPeek = peekCfg.Enabled;
+                s.WindowPeekModifiers = peekCfg.ShortcutModifiers;
+                s.WindowPeekKey = peekCfg.ShortcutKey;
+            }
+            if (_serviceHub.HasCreatedSmartFolders)
+            {
+                var sfCfg = _serviceHub.SmartFolders.GetConfig();
+                s.EnableSmartFolders = sfCfg.Enabled;
+                s.SmartFoldersEnableWatching = sfCfg.EnableEventWatching;
+            }
         });
         SettingsApplied?.Invoke();
     }
@@ -2003,6 +2043,9 @@ public partial class SettingsWindow : Window
         _ambientLightingStudioView?.Dispose();
         _v3WorkspaceSuiteView?.Dispose();
         _quickWheelStudioView?.Dispose();
+        _windowPeekStudioView?.Dispose();
+        _universalPreviewStudioView?.Dispose();
+        _smartFoldersStudioView?.Dispose();
         base.OnClosed(e);
     }
 }

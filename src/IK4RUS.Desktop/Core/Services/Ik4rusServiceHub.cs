@@ -14,6 +14,7 @@ using IK4RUS.Desktop.Core.Pip;
 using IK4RUS.Desktop.Core.Profiles;
 using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Recorder;
+using IK4RUS.Desktop.Core.SmartFolders;
 using IK4RUS.Desktop.Core.Spaces;
 using IK4RUS.Desktop.Core.Wallpaper;
 using IK4RUS.Desktop.Core.Widgets;
@@ -96,6 +97,8 @@ public sealed class Ik4rusServiceHub : IDisposable
     private SpotlightCursorService? _spotlightCursor;
     private GamingModeService? _gamingMode;
     private AmbientLightingService? _ambientLighting;
+    private WindowPeekService? _windowPeek;
+    private SmartFoldersService? _smartFolders;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -208,10 +211,25 @@ public sealed class Ik4rusServiceHub : IDisposable
             performance: Performance,
             enabled: _settingsStore.Current.EnableAmbientLighting));
 
+    public WindowPeekService WindowPeek => GetOrCreate(ref _windowPeek, () =>
+        new WindowPeekService(
+            _settingsStore.DataDirectory,
+            WindowTracker,
+            () => _monitorService.GetMonitors(),
+            performance: Performance,
+            enabled: _settingsStore.Current.EnableWindowPeek));
+
+    public SmartFoldersService SmartFolders => GetOrCreate(ref _smartFolders, () =>
+        new SmartFoldersService(
+            _settingsStore.DataDirectory,
+            enabled: _settingsStore.Current.EnableSmartFolders));
+
     public bool HasCreatedPointerServices =>
         _quickWheel is not null || _mouseGestures is not null || _smartCorners is not null || _spotlightCursor is not null;
     public bool HasCreatedGamingMode => _gamingMode is not null;
     public bool HasCreatedAmbientLighting => _ambientLighting is not null;
+    public bool HasCreatedWindowPeek => _windowPeek is not null;
+    public bool HasCreatedSmartFolders => _smartFolders is not null;
 
     /// <summary>
     /// Safe non-allocating Audio Focus status accessor so Control Center queries never

@@ -45,6 +45,8 @@ public partial class StandaloneDockWindow : Window
     public event Action? OpenSettingsRequested;
     public event Action? OpenAppSwitcherRequested;
     public event Action<string>? StatusNotificationRequested;
+    public event Action<IntPtr, int, int>? WindowPeekHoverRequested;
+    public event Action? WindowPeekHoverEnded;
 
     public StandaloneDockConfig Config => _config;
     public IReadOnlyList<DockItemViewModel> CurrentItems => _items;
@@ -359,6 +361,15 @@ public partial class StandaloneDockWindow : Window
         {
             _hoveredIndex = capturedIndex;
             UpdateMagnificationVisuals();
+            if (item.RunningWindows.Count > 0 && !_isCaptureMode)
+            {
+                try
+                {
+                    var pt = tile.PointToScreen(new Point(tile.ActualWidth / 2.0, tile.ActualHeight / 2.0));
+                    WindowPeekHoverRequested?.Invoke(item.RunningWindows[0].Hwnd, (int)Math.Round(pt.X), (int)Math.Round(pt.Y));
+                }
+                catch { }
+            }
         };
         tile.MouseLeave += (_, _) =>
         {
@@ -367,6 +378,7 @@ public partial class StandaloneDockWindow : Window
                 _hoveredIndex = null;
                 UpdateMagnificationVisuals();
             }
+            WindowPeekHoverEnded?.Invoke();
         };
 
         tile.PreviewMouseLeftButtonDown += (_, e) =>

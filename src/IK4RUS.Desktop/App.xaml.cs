@@ -58,6 +58,7 @@ using IK4RUS.Desktop.Shell.Shelf;
 using IK4RUS.Desktop.Shell.Switcher;
 using IK4RUS.Desktop.Shell.Tray;
 using IK4RUS.Desktop.Shell.Wallpaper;
+using IK4RUS.Desktop.Shell.Windows;
 using IK4RUS.Desktop.Shell.Workspaces;
 
 namespace IK4RUS.Desktop;
@@ -123,6 +124,12 @@ public partial class App : System.Windows.Application
     private DispatcherTimer? _ambientSampleTimer;
     private bool _gamingEventsWired;
     private bool _ambientEventsWired;
+
+    // V3.0-DEV.4 Opt-in Window Peek overlay & hover dwell timer + Smart Folders event hook (ZERO timers/overlays while OFF)
+    private WindowPeekOverlayWindow? _windowPeekOverlayWindow;
+    private DispatcherTimer? _windowPeekHoverTimer;
+    private bool _windowPeekEventsWired;
+    private bool _smartFoldersEventsWired;
 
     // Idle heavy-probe release timer (releases native ADL2/PDH handles after 60s of System Monitor inactivity)
     private DispatcherTimer? _sysMonIdleReleaseTimer;
@@ -675,6 +682,7 @@ public partial class App : System.Windows.Application
         _hotkeyService.ScreenCaptureTriggered += () => Dispatcher.BeginInvoke(OpenCaptureStudio);
         _hotkeyService.InstantReplaySaveTriggered += () => Dispatcher.BeginInvoke(() => _ = SaveInstantReplayFromShortcutAsync());
         _hotkeyService.NotificationHubTriggered += () => Dispatcher.BeginInvoke(ToggleNotificationHub);
+        _hotkeyService.WindowPeekTriggered += () => Dispatcher.BeginInvoke(CycleWindowPeekFromShortcut);
 
         ApplyAllSettings(notifySaved: false, notifyHotkeyConflicts: true);
 
@@ -1007,6 +1015,8 @@ public partial class App : System.Windows.Application
             _standaloneDockWindow.OpenSettingsRequested += () => OpenSettings("workspaces");
             _standaloneDockWindow.OpenAppSwitcherRequested += ToggleAppSwitcher;
             _standaloneDockWindow.StatusNotificationRequested += msg => _dynamicCoreWindow?.ShowOperationNotification(msg);
+            _standaloneDockWindow.WindowPeekHoverRequested += (hwnd, x, y) => HandleDockWindowPeekHover(hwnd, x, y);
+            _standaloneDockWindow.WindowPeekHoverEnded += HandleDockWindowPeekHoverEnd;
         }
         _standaloneDockWindow.ApplyConfig(cfg);
     }
@@ -1431,8 +1441,15 @@ public partial class App : System.Windows.Application
             _quickPreviewWindow.ApplyPanelOpacity(_settingsStore.Current.PanelOpacity);
         }
 
+        _quickPreviewWindow.ConfigureOptions(BuildUniversalPreviewOptions(_settingsStore.Current));
         await _quickPreviewWindow.ToggleOrShowPathAsync(path, _monitorService.ResolveTargetMonitor("Cursor", string.Empty));
     }
+
+    private static UniversalPreviewOptions BuildUniversalPreviewOptions(AppSettings s) => new(
+        MaxTextPreviewBytes: Math.Clamp(s.UniversalPreviewMaxTextKb <= 0 ? 256 : s.UniversalPreviewMaxTextKb, 64, 1024) * 1024,
+        EnableArchiveListing: s.UniversalPreviewEnableArchiveListing,
+        EnableTableView: s.UniversalPreviewEnableTableView,
+        AutoPlayMedia: false);
 
     private WorkspaceService EnsureWorkspaceService() => _workspaceService ??= new WorkspaceService();
 
@@ -1564,6 +1581,7 @@ public partial class App : System.Windows.Application
             if (_quickPreviewWindow is { IsPreviewOpen: true }) _quickPreviewWindow.ClosePreview();
         }
         _quickPreviewWindow?.ApplyPanelOpacity(s.PanelOpacity);
+        _quickPreviewWindow?.ConfigureOptions(BuildUniversalPreviewOptions(s));
 
         var wsStatus = _hotkeyService.RegisterWorkspacesHotkey(
             new HotkeyBinding(s.WorkspacesModifiers, s.WorkspacesKey),
@@ -1586,6 +1604,9 @@ public partial class App : System.Windows.Application
         _hotkeyService.RegisterNotificationHubHotkey(
             new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey),
             enabled: s.EnableNotificationHub);
+        _hotkeyService.RegisterWindowPeekHotkey(
+            new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey),
+            enabled: s.EnableWindowPeek);
         if (s.EnableDesktopCanvas && (_desktopCanvasManager is not null || (_serviceHub?.WidgetLayout.ActiveLayout.Widgets.Count ?? 0) > 0))
         {
             EnsureDesktopCanvasManager()?.SetEnabled(true);
@@ -1733,6 +1754,9 @@ public partial class App : System.Windows.Application
 
             // V3.0-DEV.3 Gaming Mode (#4) & Ambient Lighting (#13) — strict opt-in OFF default (zero timers when disabled)
             ConfigureV3Dev3Services(s);
+
+            // V3.0-DEV.4 Window Peek (#7) & Smart Folders (#11) — strict opt-in OFF default (zero timers/watchers when disabled)
+            ConfigureV3Dev4Services(s);
         }
         _workspacesWindow?.ApplyPanelOpacity(s.PanelOpacity);
         if (!s.EnableWorkspacesModule && _workspacesWindow is { IsWorkspacesOpen: true })
@@ -1910,6 +1934,46 @@ public partial class App : System.Windows.Application
         {
             OpenSettings("shortcuts");
             return (true, string.Empty);
+        }
+
+        if (path == "settings/quick_preview")
+        {
+            OpenSettings("quick_preview");
+            return (true, string.Empty);
+        }
+
+        if (path == "settings/shelf")
+        {
+            OpenSettings("shelf");
+            return (true, string.Empty);
+        }
+
+        if (path == "window-peek/cycle" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_settingsStore.Current.EnableWindowPeek)
+            {
+                OpenSettings("workspaces");
+                return (true, loc.IsTurkish ? "Window Peek kapalı — ayarlar açıldı" : "Window Peek disabled — opened settings");
+            }
+            CycleWindowPeekFromShortcut();
+            return (true, string.Empty);
+        }
+
+        if (path == "smart-folders/undo" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_settingsStore.Current.EnableSmartFolders)
+            {
+                OpenSettings("shelf");
+                return (true, loc.IsTurkish ? "Akıllı Klasörler kapalı — ayarlar açıldı" : "Smart Folders disabled — opened settings");
+            }
+            var undoRes = _serviceHub.SmartFolders.UndoBatchAsync().GetAwaiter().GetResult();
+            string msg = !undoRes.FoundBatch
+                ? (loc.IsTurkish ? "Geri alınacak Akıllı Klasörler işlemi yok" : "No Smart Folders batch to undo")
+                : (loc.IsTurkish
+                    ? $"Akıllı Klasörler geri alma: {undoRes.UndoneCount} geri alındı · {undoRes.ConflictOrFailedCount} çakışma"
+                    : $"Smart Folders undo: {undoRes.UndoneCount} restored · {undoRes.ConflictOrFailedCount} conflict(s)");
+            _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+            return (undoRes.FoundBatch, msg);
         }
 
         if (path == "quick-wheel/open" && _serviceHub is not null && _settingsStore is not null)
@@ -2853,6 +2917,122 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void ConfigureV3Dev4Services(AppSettings s)
+    {
+        if (_serviceHub is null) return;
+
+        // Window Peek (#7): lazy — zero overlay/timer/subscription when OFF
+        if (s.EnableWindowPeek)
+        {
+            var peekSvc = _serviceHub.WindowPeek;
+            if (!peekSvc.IsEnabled) peekSvc.SetEnabled(true);
+            if (!_windowPeekEventsWired)
+            {
+                _windowPeekEventsWired = true;
+                peekSvc.PeekChanged += OnWindowPeekSnapshotChanged;
+            }
+            _windowPeekOverlayWindow?.ApplyPanelOpacity(s.PanelOpacity);
+        }
+        else
+        {
+            _windowPeekHoverTimer?.Stop();
+            if (_serviceHub.HasCreatedWindowPeek)
+                _serviceHub.WindowPeek.SetEnabled(false);
+            _windowPeekOverlayWindow?.HideOverlay();
+        }
+
+        // Smart Folders (#11): lazy — zero FileSystemWatchers when OFF or watching disabled
+        if (s.EnableSmartFolders)
+        {
+            var sf = _serviceHub.SmartFolders;
+            var cfg = sf.GetConfig();
+            if (!cfg.Enabled || cfg.EnableEventWatching != s.SmartFoldersEnableWatching)
+            {
+                cfg.Enabled = true;
+                cfg.EnableEventWatching = s.SmartFoldersEnableWatching;
+                sf.UpdateConfig(cfg);
+            }
+            if (!_smartFoldersEventsWired)
+            {
+                _smartFoldersEventsWired = true;
+                sf.PreviewPlanReady += plan =>
+                {
+                    if (plan.ReadyCount <= 0) return;
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        bool tr = LocalizationService.Instance.IsTurkish;
+                        string msg = tr
+                            ? $"Akıllı Klasörler önizleme hazır ({plan.ReadyCount} dosya) · onay bekleniyor"
+                            : $"Smart Folders preview ready ({plan.ReadyCount} files) · approval required";
+                        _dynamicCoreWindow?.ShowOperationNotification(msg, CoreNotificationKind.General, CoreNotificationPriority.Normal);
+                    });
+                };
+            }
+        }
+        else if (_serviceHub.HasCreatedSmartFolders)
+        {
+            _serviceHub.SmartFolders.SetEnabled(false);
+        }
+    }
+
+    private void CycleWindowPeekFromShortcut()
+    {
+        if (_serviceHub is null || _settingsStore is null || !_settingsStore.Current.EnableWindowPeek) return;
+        NativeMethods.GetCursorPos(out var pt);
+        _serviceHub.WindowPeek.CyclePeek(1, pt.X, pt.Y, WindowPeekTriggerKind.KeyboardShortcut);
+    }
+
+    private void HandleDockWindowPeekHover(IntPtr hwnd, int anchorX, int anchorY)
+    {
+        if (_serviceHub is null || _settingsStore is null || !_settingsStore.Current.EnableWindowPeek) return;
+        var peekSvc = _serviceHub.WindowPeek;
+        var cfg = peekSvc.GetConfig();
+        if (!cfg.Enabled || !cfg.EnableHoverFromDock) return;
+
+        peekSvc.RequestHoverPeek(hwnd, anchorX, anchorY, Environment.TickCount64);
+        if (_windowPeekHoverTimer is null)
+        {
+            _windowPeekHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _windowPeekHoverTimer.Tick += (_, _) =>
+            {
+                if (_serviceHub is null || !_serviceHub.HasCreatedWindowPeek) { _windowPeekHoverTimer.Stop(); return; }
+                var snap = _serviceHub.WindowPeek.TickHover(Environment.TickCount64);
+                if (snap.Status != WindowPeekStatus.PendingHover)
+                    _windowPeekHoverTimer.Stop();
+            };
+        }
+        _windowPeekHoverTimer.Start();
+    }
+
+    private void HandleDockWindowPeekHoverEnd()
+    {
+        _windowPeekHoverTimer?.Stop();
+        if (_serviceHub is { HasCreatedWindowPeek: true })
+        {
+            _serviceHub.WindowPeek.CancelPendingHover();
+            _serviceHub.WindowPeek.HidePeek("DockHoverEnded");
+        }
+    }
+
+    private void OnWindowPeekSnapshotChanged(WindowPeekSnapshot snap)
+    {
+        if (_serviceHub is null || _settingsStore is null) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!snap.IsOverlayVisible)
+            {
+                _windowPeekOverlayWindow?.HideOverlay();
+                return;
+            }
+            if (_windowPeekOverlayWindow is null)
+            {
+                _windowPeekOverlayWindow = new WindowPeekOverlayWindow();
+                _windowPeekOverlayWindow.ApplyPanelOpacity(_settingsStore.Current.PanelOpacity);
+            }
+            _windowPeekOverlayWindow.ApplySnapshot(snap, _serviceHub.WindowPeek.GetConfig(), showWindowOnDesktop: true);
+        });
+    }
+
     private void ShutdownCleanly()
     {
         _pointerCoordinator?.Dispose();
@@ -2871,6 +3051,10 @@ public partial class App : System.Windows.Application
         _profileTriggerTimer?.Stop();
         _gamingModeMonitorTimer?.Stop();
         _ambientSampleTimer?.Stop();
+        _windowPeekHoverTimer?.Stop();
+        _windowPeekOverlayWindow?.Dispose();
+        _windowPeekOverlayWindow?.Close();
+        _windowPeekOverlayWindow = null;
         _systemMonitorView?.SetPollingActive(false);
         _systemMonitorView?.Dispose();
         _systemMonitorView = null;
@@ -2935,6 +3119,10 @@ public partial class App : System.Windows.Application
         _profileTriggerTimer?.Stop();
         _gamingModeMonitorTimer?.Stop();
         _ambientSampleTimer?.Stop();
+        _windowPeekHoverTimer?.Stop();
+        _windowPeekOverlayWindow?.Dispose();
+        _windowPeekOverlayWindow?.Close();
+        _windowPeekOverlayWindow = null;
         _dynamicCoreMediaSub?.Dispose();
         _dynamicCoreMediaSub = null;
         _dynamicCoreSpectrumSub?.Dispose();

@@ -74,5 +74,22 @@ This document records all checks that **cannot** be honestly executed in an unat
 ### 11. Ambient Lighting (Feature #13)
 - [ ] Verify Ambient Lighting stays completely OFF at startup with zero screen sampling.
 - [ ] Enable `EnableAmbientLighting`, select a target monitor, and click explicit **Start Capture Session** -> verify unmistakable `● LIVE CAPTURE` badge in Settings and `AMBIENT · ...` live indicator pill with Stop button on Dynamic Core, and smooth low-rate palette shifts matching non-personal test colors on the target monitor.
-- [ ] Open a DRM/protected window (e.g., `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` or protected media player) on the target monitor -> verify Ambient Lighting immediately skips capture, increments DRM skip count, and clears transient palette.
+- [ ] Open a DRM/protected window (e.g., `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` or protected media player) or an elevated window intersecting the target monitor -> verify Ambient Lighting immediately fails closed, skips capture, increments skip count, and clears transient palette. Note honest platform limit: hardware/HDCP-only video overlays that do not set WDA flags cannot be universally queried via Win32 GDI/DWM APIs — stop Ambient Lighting manually during hardware-DRM playback.
 - [ ] Enter Gaming Mode / fullscreen / lock screen / click Stop -> verify immediate resource cleanup and smooth revert to the user's selected theme.
+
+## V3.0-DEV.4 Live Verification Items
+
+### 12. Window Peek (Feature #7)
+- [ ] Verify Window Peek remains strictly OFF at startup with zero DWM thumbnails or hotkey registered.
+- [ ] Enable Window Peek in Settings (`Workspaces` tab), hover over a running app tile on the Standalone Dock (after hover dwell) and press `Alt+Shift+K` to cycle open windows -> verify crisp live DWM thumbnail preview appears **without stealing focus** from the active window, clamped cleanly across primary, negative-origin portrait, and mixed-DPI monitors.
+- [ ] Peek a DRM/WDA-protected or elevated window -> verify Window Peek refuses live DWM thumbnail binding and displays the honest protected-window notice with zero fallback capture.
+- [ ] Close the peeked window, disconnect a monitor, or enter Gaming Mode / fullscreen -> verify the peek overlay hides immediately and unregisters its DWM thumbnail handle cleanly.
+
+### 13. Universal Preview (Feature #12)
+- [ ] Select files in live Windows 11 File Explorer and press `Space` to preview local PNG/JPG/TIFF/ICO, multi-page PDF, CSV/TSV, ZIP, JSON/XML/HTML/SVG, WAV/MP3/MP4, and unknown/executable files -> verify Space toggles preview cleanly, audio/video does NOT auto-play, blocked executables disable `Open Default`, and `Close` releases file locks immediately.
+- [ ] Rename a file (`F2`), type inside Explorer's Search box / Address bar, and type inside Notepad/VS Code/Browser -> verify `Space` is **never** consumed or intercepted in any text input or non-Explorer context.
+
+### 14. Smart Folders (Feature #11)
+- [ ] Verify Smart Folders defaults strictly OFF with zero authorized folders (never scans user's `Downloads`, `Desktop`, or `Documents` automatically).
+- [ ] Choose a dedicated non-personal test folder in Settings (`Shelf` tab), edit/add a rule, click **Preview Plan** -> verify concrete `Source -> Destination` entries, click **Approve & Move** -> verify files move cleanly without overwriting existing files or deleting anything, and click **Undo Last Batch** -> verify files restore cleanly (and refuse undo if a moved file was edited or the original path is now occupied).
+- [ ] Enable opt-in folder watching on the test folder and drop a new file into it -> verify ONLY a preview notification fires (zero automatic file movement without approval).

@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -11,8 +13,10 @@ using IK4RUS.Desktop.Core.Gestures;
 using IK4RUS.Desktop.Core.Hotkeys;
 using IK4RUS.Desktop.Core.Input;
 using IK4RUS.Desktop.Core.Monitors;
+using IK4RUS.Desktop.Core.QuickPreview;
 using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Services;
+using IK4RUS.Desktop.Core.SmartFolders;
 using IK4RUS.Desktop.Core.Spaces;
 using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.Wallpaper;
@@ -23,12 +27,15 @@ using IK4RUS.Desktop.Launcher;
 using IK4RUS.Desktop.Localization;
 using IK4RUS.Desktop.Settings;
 using IK4RUS.Desktop.Shell.DynamicCore;
+using IK4RUS.Desktop.Shell.QuickPreview;
 using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.SettingsUi;
+using IK4RUS.Desktop.Shell.SmartFolders;
 using IK4RUS.Desktop.Shell.Spaces;
 using IK4RUS.Desktop.Shell.Spotlight;
 using IK4RUS.Desktop.Shell.Switcher;
 using IK4RUS.Desktop.Shell.Wallpaper;
+using IK4RUS.Desktop.Shell.Windows;
 
 namespace IK4RUS.Desktop.Tests;
 
@@ -2039,6 +2046,919 @@ internal static class V3Tests
         {
             LocalizationService.Instance.Language = "tr";
             ThemeManager.Instance.ApplyAmbientLightingPalette(null, transitionMs: 0);
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0-DEV.4 Helpers ====================
+
+    private sealed class SyntheticWindowTrackerBackend : IWindowTrackerBackend
+    {
+        public bool SupportsRealDwmThumbnails { get; set; } = true;
+        public List<TrackedWindowInfo> Windows { get; } = [];
+        public IntPtr ForegroundHwnd { get; set; }
+        public int ActivationCount { get; private set; }
+        private Action<IntPtr, uint>? _eventCallback;
+
+        public IReadOnlyList<TrackedWindowInfo> EnumerateWindows(
+            IReadOnlyList<MonitorInfoModel> monitors,
+            IReadOnlyDictionary<IntPtr, (DateTime Utc, long Seq)> mruLookup) => Windows.ToList();
+
+        public IntPtr GetForegroundWindowHandle() => ForegroundHwnd;
+        public bool IsWindowAlive(IntPtr hwnd) => Windows.Any(w => w.Hwnd == hwnd);
+        public bool TryGetWindowRect(IntPtr hwnd, out int left, out int top, out int width, out int height)
+        {
+            var w = Windows.FirstOrDefault(x => x.Hwnd == hwnd);
+            if (w is null) { left = top = width = height = 0; return false; }
+            left = w.Left; top = w.Top; width = w.Width; height = w.Height;
+            return true;
+        }
+        public bool ActivateWindow(IntPtr hwnd) { ActivationCount++; ForegroundHwnd = hwnd; return IsWindowAlive(hwnd); }
+        public bool MinimizeWindow(IntPtr hwnd) => IsWindowAlive(hwnd);
+        public bool ToggleMaximizeWindow(IntPtr hwnd) => IsWindowAlive(hwnd);
+        public bool MoveWindowToMonitor(IntPtr hwnd, MonitorInfoModel targetMonitor) => IsWindowAlive(hwnd);
+        public bool RequestCloseWindow(IntPtr hwnd) => IsWindowAlive(hwnd);
+        public bool LaunchWithFiles(string executablePath, IReadOnlyList<string> filePaths) => false;
+        public void StartEventHook(Action<IntPtr, uint> onWinEvent) => _eventCallback = onWinEvent;
+        public void StopEventHook() => _eventCallback = null;
+        public void SimulateWindowClosed(IntPtr hwnd)
+        {
+            Windows.RemoveAll(w => w.Hwnd == hwnd);
+            _eventCallback?.Invoke(hwnd, 0x8001); // EVENT_OBJECT_DESTROY
+        }
+        public void Dispose() => StopEventHook();
+    }
+
+    private sealed class SyntheticDwmThumbnailBackend : IDwmThumbnailBackend
+    {
+        public bool IsSupported { get; set; } = true;
+        public bool RefuseRegistration { get; set; }
+        public int RegisterCalls { get; private set; }
+        public int UnregisterCalls { get; private set; }
+        public int UpdateCalls { get; private set; }
+        public List<IntPtr> RegisteredSources { get; } = [];
+        public HashSet<IntPtr> ActiveHandles { get; } = [];
+        private long _nextHandle = 0x5000;
+
+        public bool TryRegister(IntPtr destinationHwnd, IntPtr sourceHwnd, out IntPtr thumbnailHandle, out int hResult)
+        {
+            RegisterCalls++;
+            RegisteredSources.Add(sourceHwnd);
+            if (!IsSupported || RefuseRegistration)
+            {
+                thumbnailHandle = IntPtr.Zero;
+                hResult = unchecked((int)0x80070005); // E_ACCESSDENIED
+                return false;
+            }
+            thumbnailHandle = (IntPtr)(++_nextHandle);
+            ActiveHandles.Add(thumbnailHandle);
+            hResult = 0;
+            return true;
+        }
+
+        public bool TryUnregister(IntPtr thumbnailHandle)
+        {
+            UnregisterCalls++;
+            ActiveHandles.Remove(thumbnailHandle);
+            return true;
+        }
+
+        public bool TryQuerySourceSize(IntPtr thumbnailHandle, out DwmPixelSize sourceSize)
+        {
+            sourceSize = new DwmPixelSize(1600, 900);
+            return ActiveHandles.Contains(thumbnailHandle);
+        }
+
+        public bool TryUpdateProperties(
+            IntPtr thumbnailHandle,
+            DwmPixelRect destinationRect,
+            DwmPixelRect? sourceCropRect,
+            byte opacity,
+            bool visible,
+            bool sourceClientAreaOnly)
+        {
+            UpdateCalls++;
+            return ActiveHandles.Contains(thumbnailHandle);
+        }
+    }
+
+    private static T AwaitOnDispatcher<T>(Task<T> task)
+    {
+        if (task.IsCompleted) return task.GetAwaiter().GetResult();
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        return task.GetAwaiter().GetResult();
+    }
+
+    private static byte[] RenderFrameworkElementOffscreen(FrameworkElement element, int width, int height)
+    {
+        element.Width = width;
+        element.Height = height;
+        element.Measure(new Size(width, height));
+        element.Arrange(new Rect(0, 0, width, height));
+        element.UpdateLayout();
+        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(element);
+        byte[] buf = new byte[width * height * 4];
+        rtb.CopyPixels(buf, width * 4, 0);
+        return buf;
+    }
+
+    // ==================== V3.0.16: DEV.3 Protected Capture Fail-Closed Verification ====================
+
+    public static void TestV3016ProtectedCaptureFailClosedAndAmbientGuardVerification()
+    {
+        // 1. Clean normal visible intersecting window -> allowed
+        var clearRes = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries:
+            [
+                new ProtectedWindowProbeEntry(true, false, false, false, true, true, true, 0x00000000)
+            ]);
+        Assert(!clearRes.ShouldBlockCapture && clearRes.Reason == "Clear",
+            "Normal visible window with WDA_NONE must pass clear check");
+
+        // 2. WDA_EXCLUDEFROMCAPTURE (0x11) and WDA_MONITOR (0x01) -> blocked
+        var wdaExcl = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries: [new ProtectedWindowProbeEntry(true, false, false, false, true, true, true, 0x00000011)]);
+        Assert(wdaExcl.ShouldBlockCapture && wdaExcl.Reason == "ProtectedWindowVisibleOnMonitor",
+            "WDA_EXCLUDEFROMCAPTURE must block capture");
+
+        var wdaMon = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries: [new ProtectedWindowProbeEntry(true, false, false, false, true, true, true, 0x00000001)]);
+        Assert(wdaMon.ShouldBlockCapture && wdaMon.Reason == "ProtectedWindowVisibleOnMonitor",
+            "WDA_MONITOR must block capture");
+
+        // 3. Fail-closed on unverifiable affinity (e.g. elevated/PPL/UIPI access denied) for intersecting window!
+        var unverifiedAff = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries: [new ProtectedWindowProbeEntry(true, false, false, false, true, true, AffinityQueried: false, 0)]);
+        Assert(unverifiedAff.ShouldBlockCapture && unverifiedAff.Reason == "ProtectedAffinityUnverifiable_FailClosed",
+            "Unverifiable display affinity on an intersecting window MUST fail closed");
+
+        // 4. Fail-closed on unverifiable window bounds for visible non-cloaked window!
+        var unverifiedBounds = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries: [new ProtectedWindowProbeEntry(true, false, false, false, BoundsQueried: false, false, true, 0)]);
+        Assert(unverifiedBounds.ShouldBlockCapture && unverifiedBounds.Reason == "WindowBoundsUnverifiable_FailClosed",
+            "Unverifiable bounds on a visible non-cloaked window MUST fail closed");
+
+        // 5. Fail-closed on EnumWindows failure!
+        var enumFailed = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(enumSucceeded: false, entries: []);
+        Assert(enumFailed.ShouldBlockCapture && enumFailed.Reason == "WindowEnumerationFailed_FailClosed",
+            "EnumWindows failure MUST fail closed");
+
+        // 6. Ignored windows (cloaked, minimized, off-monitor, own shell chrome) must NOT trigger false positive blocks
+        var ignoredEntries = Win32DesktopAmbientSampler.EvaluateProtectedWindowCheck(
+            enumSucceeded: true,
+            entries:
+            [
+                new ProtectedWindowProbeEntry(true, false, IsCloaked: true, false, false, true, false, 0x11),
+                new ProtectedWindowProbeEntry(true, IsMinimized: true, false, false, false, true, false, 0x11),
+                new ProtectedWindowProbeEntry(true, false, false, false, true, IntersectsTargetRect: false, false, 0x11),
+                new ProtectedWindowProbeEntry(true, false, false, IsOwnProcessOrShellChrome: true, true, true, false, 0x11)
+            ]);
+        Assert(!ignoredEntries.ShouldBlockCapture, "Cloaked/minimized/off-monitor/shell windows must not trigger false positive blocks");
+
+        // 7. AmbientLightingService propagates fail-closed reason and releases transient buffer
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_fc_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var mon1 = new MonitorInfoModel(IntPtr.Zero, 1, @"\\.\DISPLAY1", "Primary", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+            var sampler = new SyntheticAmbientFrameSampler();
+            using var amb = new AmbientLightingService(tempDir, () => [mon1], sampler, enabled: true);
+            amb.StartCaptureSession(mon1.DeviceName, explicitUserConsent: true);
+            sampler.NextSample = new AmbientFrameSample(false, ProtectedContentDetected: true, null, 0, 0, "ProtectedAffinityUnverifiable_FailClosed");
+            var snap = amb.SampleOnce();
+            Assert(snap.Status == AmbientLightingStatus.ProtectedContentSkipped &&
+                   snap.Reason == "ProtectedAffinityUnverifiable_FailClosed" &&
+                   snap.DerivedPalette is null &&
+                   sampler.ReleaseCallCount > 0,
+                "AmbientLightingService must honor fail-closed sample, clear palette, and release buffer");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.17: Module #7 Window Peek (Focusless DWM, Protected Block, Cleanup & Offscreen Render) ====================
+
+    public static void TestV3017WindowPeekFocuslessDwmProtectedBlockCleanupAndOffscreenRender(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_peek_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var monPrimary = new MonitorInfoModel(IntPtr.Zero, 1, @"\\.\DISPLAY1", "Primary 1080p", true, 0, 0, 1920, 1080, 0, 0, 1920, 1040, 96, 96);
+            var monLeftPortrait = new MonitorInfoModel(IntPtr.Zero, 2, @"\\.\DISPLAY2", "Left Portrait 150%", false, -1080, 0, 1080, 1920, -1080, 0, 1080, 1860, 144, 144);
+            var activeMonitors = new List<MonitorInfoModel> { monPrimary, monLeftPortrait };
+
+            var trackerBackend = new SyntheticWindowTrackerBackend();
+            IntPtr hwndCode = (IntPtr)0x1001;
+            IntPtr hwndDrm = (IntPtr)0x1002;
+            IntPtr hwndNotes = (IntPtr)0x1003;
+
+            trackerBackend.Windows.AddRange(
+            [
+                new TrackedWindowInfo(hwndCode, 101, "Code", @"C:\Apps\Code.exe", "Chrome_WidgetWin_1", "Program.cs — VS Code",
+                    monPrimary.DeviceName, "M1 · Primary", 0, TrackedWindowState.Normal, true, IsProtectedContent: false, 100, 100, 1200, 800, DateTime.UtcNow, 30),
+                new TrackedWindowInfo(hwndDrm, 102, "ProtectedPlayer", @"C:\Apps\Player.exe", "PlayerWnd", "Protected Stream (DRM)",
+                    monPrimary.DeviceName, "M1 · Primary", 0, TrackedWindowState.Normal, false, IsProtectedContent: true, 200, 120, 1280, 720, DateTime.UtcNow, 20),
+                new TrackedWindowInfo(hwndNotes, 103, "Notes", @"C:\Apps\Notes.exe", "NotesWnd", "Architecture Notes",
+                    monLeftPortrait.DeviceName, "M2 · Portrait", 1, TrackedWindowState.Minimized, false, IsProtectedContent: false, -980, 80, 900, 1200, DateTime.UtcNow, 10)
+            ]);
+            trackerBackend.ForegroundHwnd = hwndCode;
+
+            var monSvc = new MonitorService();
+            using var tracker = new WindowTrackerService(monSvc, trackerBackend);
+            using var perf = new PerformanceService();
+            using var peek = new WindowPeekService(tempDir, tracker, () => activeMonitors, perf, enabled: false);
+
+            var dwmBackend = new SyntheticDwmThumbnailBackend();
+            using var overlay = new WindowPeekOverlayWindow(dwmBackend);
+            IntPtr fakeDestHwnd = (IntPtr)0x9001;
+
+            // 1. Strict opt-in OFF default + non-activating window properties
+            Assert(!peek.IsEnabled && peek.CurrentStatus == WindowPeekStatus.Off, "Window Peek MUST default OFF");
+            Assert(!overlay.ShowActivated && !overlay.Focusable && !overlay.IsHitTestVisible,
+                "WindowPeekOverlayWindow MUST be focusless, non-activating, and non-stealing");
+            var offSnap = peek.RequestHoverPeek(hwndCode, 600, 1000, nowMs: 1000);
+            Assert(!offSnap.IsOverlayVisible && dwmBackend.RegisterCalls == 0, "Disabled Window Peek must refuse hover peek");
+
+            // 2. Enable & explicit hover dwell gating (260ms default)
+            peek.SetEnabled(true);
+            var hoverPending = peek.RequestHoverPeek(hwndCode, 600, 1000, nowMs: 2000);
+            Assert(hoverPending.Status == WindowPeekStatus.PendingHover && !hoverPending.IsOverlayVisible,
+                "Hover before dwell threshold must stay PendingHover");
+
+            var stillPending = peek.TickHover(nowMs: 2200);
+            Assert(stillPending.Status == WindowPeekStatus.PendingHover, "Hover at 200ms (< 260ms) must not activate prematurely");
+
+            var liveSnap = peek.TickHover(nowMs: 2300);
+            Assert(liveSnap.Status == WindowPeekStatus.ActiveLiveDwm && liveSnap.IsDwmLivePermitted && liveSnap.TargetWindow?.Hwnd == hwndCode,
+                "Hover after dwell must activate live DWM peek");
+            Assert(trackerBackend.ActivationCount == 0, "Window Peek MUST NEVER activate or steal focus from any window");
+
+            overlay.ApplySnapshot(liveSnap, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            Assert(overlay.IsLiveDwmBound && overlay.BoundSourceHwnd == hwndCode && dwmBackend.ActiveHandles.Count == 1,
+                "Permitted window must bind single DwmThumbnailSession cleanly");
+
+            // 3. Protected/DRM window MUST NEVER register DWM thumbnail — unbinds previous and shows honest blocked card!
+            var drmSnap = peek.ShowExplicitPeek(hwndDrm, 640, 1000, WindowPeekTriggerKind.KeyboardShortcut);
+            Assert(drmSnap.Status == WindowPeekStatus.ProtectedBlocked && !drmSnap.IsDwmLivePermitted && drmSnap.IsOverlayVisible,
+                "Protected/DRM window must transition to ProtectedBlocked");
+            overlay.ApplySnapshot(drmSnap, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            Assert(!overlay.IsLiveDwmBound && dwmBackend.ActiveHandles.Count == 0 &&
+                   !dwmBackend.RegisteredSources.Contains(hwndDrm) && overlay.IsProtectedCardVisible,
+                "Protected/DRM window MUST NEVER call DwmRegisterThumbnail and must show honest blocked card");
+
+            // 4. Keyboard cycle across windows + DPI-safe clamping on negative-origin 150%-DPI portrait monitor
+            var cycled = peek.CyclePeek(1, anchorScreenX: -20, anchorScreenY: 30);
+            Assert(cycled.TargetWindow?.Hwnd == hwndNotes && cycled.Status == WindowPeekStatus.ActiveLiveDwm && cycled.Placement.HasValue,
+                "CyclePeek must advance cleanly to next tracked window");
+            var place = cycled.Placement!.Value;
+            Assert(place.MonitorDevice == monLeftPortrait.DeviceName &&
+                   place.LeftDip >= monLeftPortrait.WorkDipLeft &&
+                   place.LeftDip + place.WidthDip <= monLeftPortrait.WorkDipLeft + monLeftPortrait.WorkDipWidth &&
+                   place.TopDip >= monLeftPortrait.WorkDipTop &&
+                   place.TopDip + place.HeightDip <= monLeftPortrait.WorkDipTop + monLeftPortrait.WorkDipHeight,
+                $"Window Peek placement must stay clamped inside negative-origin 150% DPI monitor (got {place})");
+
+            // 5. Offscreen Dark (Pistachio) & Light (Porcelain) RenderTargetBitmap verification
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            overlay.ApplySnapshot(drmSnap, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            byte[] darkPixels = RenderFrameworkElementOffscreen((FrameworkElement)overlay.Content, 360, 224);
+
+            ThemeManager.Instance.SelectTheme("porcelain", persist: false, transitionMs: 0);
+            overlay.ApplySnapshot(drmSnap, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            byte[] lightPixels = RenderFrameworkElementOffscreen((FrameworkElement)overlay.Content, 360, 224);
+            Assert(darkPixels.Any(b => b != 0) && lightPixels.Any(b => b != 0) && !darkPixels.SequenceEqual(lightPixels),
+                "WindowPeekOverlayWindow must render distinct non-blank Dark and Light theme frames");
+
+            // 6. Cleanup on Gaming Mode, Fullscreen, Target Close, and Monitor Disconnect
+            var codeAgain = peek.ShowExplicitPeek(hwndCode, 600, 1000);
+            overlay.ApplySnapshot(codeAgain, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            Assert(overlay.IsLiveDwmBound, "Expected active DWM binding before Gaming suppression");
+
+            perf.SetGamingSuppression(true);
+            Assert(peek.CurrentStatus == WindowPeekStatus.SuppressedGaming && !peek.IsOverlayVisible,
+                "Gaming Mode must suppress active Window Peek immediately");
+            overlay.ApplySnapshot(peek.GetSnapshot(), peek.GetConfig(), showWindowOnDesktop: false);
+            Assert(!overlay.IsLiveDwmBound && dwmBackend.ActiveHandles.Count == 0,
+                "Gaming suppression must unbind DWM thumbnail handle cleanly");
+            perf.SetGamingSuppression(false);
+
+            perf.SetFullscreenSuppression(true);
+            Assert(peek.CurrentStatus == WindowPeekStatus.SuppressedFullscreen, "Fullscreen must suppress Window Peek");
+            perf.SetFullscreenSuppression(false);
+
+            // Target close cleanup
+            var notesSnap = peek.ShowExplicitPeek(hwndNotes, -500, 900);
+            Assert(notesSnap.IsOverlayVisible, "Expected notes peek active before close test");
+            trackerBackend.SimulateWindowClosed(hwndNotes);
+            Assert(!peek.IsOverlayVisible, "Closing peeked target window must dismiss Window Peek immediately");
+
+            // Monitor disconnect cleanup
+            var onPortrait = peek.ShowExplicitPeek(hwndCode, -500, 900);
+            Assert(onPortrait.Placement?.MonitorDevice == monLeftPortrait.DeviceName, "Expected placement on secondary monitor");
+            activeMonitors.Remove(monLeftPortrait);
+            peek.HandleMonitorTopologyChanged(activeMonitors);
+            Assert(!peek.IsOverlayVisible, "Disconnecting the monitor hosting active peek must dismiss cleanly");
+
+            // DWM unavailable -> honest card, zero fallback capture
+            dwmBackend.RefuseRegistration = true;
+            var codeLive = peek.ShowExplicitPeek(hwndCode, 600, 1000);
+            overlay.ApplySnapshot(codeLive, peek.GetConfig(), showWindowOnDesktop: false, overrideDestinationHwnd: fakeDestHwnd);
+            Assert(!overlay.IsLiveDwmBound && overlay.IsProtectedCardVisible,
+                "Refused DWM registration must display honest unavailable notice with zero fallback capture");
+        }
+        finally
+        {
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.18: Module #12 Universal Preview (Safe Formats, Explorer Guard, Cancellation & DPI) ====================
+
+    public static void TestV3018UniversalPreviewFormatsSafetyGuardsCancellationAndDpiRender(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_uprev_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. V2 Explorer Space Guard strengthened verification (never consume Space in rename/search/text/non-Explorer)
+            Assert(ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("CabinetWClass", "DirectUIHWND", false, false),
+                "Normal Explorer file selection must allow Space preview");
+            Assert(!ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("CabinetWClass", "Edit", false, false),
+                "Explorer rename Edit box must NEVER trigger Space preview");
+            Assert(!ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("CabinetWClass", "AutoSuggestBox", false, false),
+                "Explorer AutoSuggestBox search must NEVER trigger Space preview");
+            Assert(!ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("CabinetWClass", "DirectUIHWND", caretBlinking: true, false),
+                "Blinking text caret must NEVER trigger Space preview");
+            Assert(!ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("CabinetWClass", "DirectUIHWND", false, anyModifierPressed: true),
+                "Modifier + Space must NEVER trigger Space preview");
+            Assert(!ExplorerQuickPreviewMonitor.ShouldTriggerQuickPreview("Notepad", "Edit", false, false),
+                "Non-Explorer foreground app must NEVER trigger Space preview");
+
+            using var monitor = new ExplorerQuickPreviewMonitor();
+            Assert(!monitor.IsHookActive, "Disabled ExplorerQuickPreviewMonitor must hold ZERO keyboard hooks");
+
+            // 2. Create synthetic local fixtures (image, oversized image, CSV, TSV, ZIP w/ traversal entry, HTML/SVG/XXE XML, WAV, MP4, blocked exe, binary)
+            string csvPath = Path.Combine(tempDir, "metrics.csv");
+            File.WriteAllText(csvPath, "Name,Score,Note\n\"Alpha, One\",98,Pass\nBeta,87,OK\n");
+
+            string tsvPath = Path.Combine(tempDir, "items.tsv");
+            File.WriteAllText(tsvPath, "ColA\tColB\n10\t20\n");
+
+            string zipPath = Path.Combine(tempDir, "bundle.zip");
+            using (var zfs = new FileStream(zipPath, FileMode.Create))
+            using (var za = new ZipArchive(zfs, ZipArchiveMode.Create))
+            {
+                using (var sw = new StreamWriter(za.CreateEntry("docs/readme.txt").Open())) sw.Write("hello");
+                using (var sw = new StreamWriter(za.CreateEntry("../escape.txt").Open())) sw.Write("bad");
+            }
+
+            string htmlPath = Path.Combine(tempDir, "page.html");
+            File.WriteAllText(htmlPath, "<html><body><script>alert('never')</script><p>Static</p></body></html>");
+
+            string svgPath = Path.Combine(tempDir, "icon.svg");
+            File.WriteAllText(svgPath, "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>evil()</script><circle r=\"10\"/></svg>");
+
+            string xxeXmlPath = Path.Combine(tempDir, "xxe.xml");
+            File.WriteAllText(xxeXmlPath, "<?xml version=\"1.0\"?><!DOCTYPE foo [<!ENTITY ext SYSTEM \"http://127.0.0.1/secret\">]><root>&ext;</root>");
+
+            // Synthetic 3000x2000 PNG to prove bounded decode (<= 2048px, <= 16 MiB, zero file lock!)
+            string bigImgPath = Path.Combine(tempDir, "big_synthetic.png");
+            {
+                var wb = new WriteableBitmap(3000, 2000, 96, 96, PixelFormats.Bgra32, null);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(wb));
+                using var fs = File.Create(bigImgPath);
+                enc.Save(fs);
+            }
+
+            // Synthetic 1-second silent PCM WAV header (44 bytes header + 8000 bytes silence)
+            string wavPath = Path.Combine(tempDir, "tone.wav");
+            {
+                using var bw = new BinaryWriter(File.Create(wavPath));
+                int dataLen = 8000;
+                bw.Write(Encoding.ASCII.GetBytes("RIFF"));
+                bw.Write(36 + dataLen);
+                bw.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                bw.Write(16); // PCM chunk
+                bw.Write((ushort)1); // PCM
+                bw.Write((ushort)1); // Mono
+                bw.Write(8000u); // 8kHz
+                bw.Write(8000u); // ByteRate
+                bw.Write((ushort)1); // BlockAlign
+                bw.Write((ushort)8); // BitsPerSample
+                bw.Write(Encoding.ASCII.GetBytes("data"));
+                bw.Write(dataLen);
+                bw.Write(new byte[dataLen]);
+            }
+
+            // Synthetic ISO BMFF MP4 header
+            string mp4Path = Path.Combine(tempDir, "clip.mp4");
+            File.WriteAllBytes(mp4Path, [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'i', (byte)'s', (byte)'o', (byte)'m', 0, 0, 0, 0, (byte)'m', (byte)'p', (byte)'4', (byte)'2', 0, 0, 0, 0]);
+
+            // Blocked executable & macro files
+            string exePath = Path.Combine(tempDir, "installer.exe");
+            File.WriteAllBytes(exePath, [0x4D, 0x5A, 0x90, 0x00]);
+            string docmPath = Path.Combine(tempDir, "macro.docm");
+            File.WriteAllBytes(docmPath, [0x50, 0x4B, 0x03, 0x04]);
+
+            // Binary masquerading as .txt + unknown extension
+            string binTxtPath = Path.Combine(tempDir, "fake_text.txt");
+            File.WriteAllBytes(binTxtPath, [0x01, 0x00, 0x02, 0x00, 0xFF, 0xFE]);
+            string unknownPath = Path.Combine(tempDir, "mystery.qzx");
+            File.WriteAllBytes(unknownPath, [0xDE, 0xAD, 0xBE, 0xEF]);
+
+            // 3. Load & assert every format safely
+            var csvRes = QuickPreviewLoader.LoadAsync(csvPath).GetAwaiter().GetResult();
+            Assert(csvRes.Kind == PreviewContentKind.Table && csvRes.TableRowCount == 3 && csvRes.TableColumnCount == 3 &&
+                   csvRes.TextBody!.Contains("Alpha, One", StringComparison.Ordinal),
+                "CSV must load cleanly as bounded Table with RFC-4180 quote handling");
+
+            var tsvRes = QuickPreviewLoader.LoadAsync(tsvPath).GetAwaiter().GetResult();
+            Assert(tsvRes.Kind == PreviewContentKind.Table && tsvRes.TableRowCount == 2 && tsvRes.TableColumnCount == 2,
+                "TSV must load cleanly as bounded Table");
+
+            var zipRes = QuickPreviewLoader.LoadAsync(zipPath).GetAwaiter().GetResult();
+            Assert(zipRes.Kind == PreviewContentKind.Archive && zipRes.ArchiveEntryCount == 2 &&
+                   zipRes.ArchiveHasSuspiciousPaths && !File.Exists(Path.Combine(tempDir, "escape.txt")) &&
+                   !Directory.Exists(Path.Combine(tempDir, "docs")),
+                "ZIP preview must inspect read-only, flag path traversal, and extract ZERO files");
+
+            var htmlRes = QuickPreviewLoader.LoadAsync(htmlPath).GetAwaiter().GetResult();
+            Assert(htmlRes.Kind == PreviewContentKind.SourceCode && htmlRes.TextBody!.Contains("<script>", StringComparison.Ordinal),
+                "HTML must load strictly as inert plain source text (zero active HTML/JS execution)");
+
+            var svgRes = QuickPreviewLoader.LoadAsync(svgPath).GetAwaiter().GetResult();
+            Assert(svgRes.Kind == PreviewContentKind.SourceCode, "SVG must load strictly as inert source text");
+
+            var xxeRes = QuickPreviewLoader.LoadAsync(xxeXmlPath).GetAwaiter().GetResult();
+            Assert(xxeRes.Kind == PreviewContentKind.SourceCode && xxeRes.ErrorMessage is null,
+                "XML with DTD/XXE must never resolve external entities and must degrade safely to raw source");
+
+            var imgRes = QuickPreviewLoader.LoadAsync(bigImgPath).GetAwaiter().GetResult();
+            Assert(imgRes.Kind == PreviewContentKind.Image && imgRes.Image is not null &&
+                   imgRes.ImagePixelWidth == 3000 && imgRes.ImagePixelHeight == 2000 &&
+                   imgRes.DecodedPixelWidth <= QuickPreviewLoader.MaxImageDecodeEdgePx &&
+                   (long)imgRes.DecodedPixelWidth * imgRes.DecodedPixelHeight * 4L <= QuickPreviewLoader.MaxImageDecodedBytesBudget,
+                "Oversized image must decode within <= 2048px and <= 16 MiB budget");
+            // Prove zero file lock on image after decode
+            using (var lockCheck = new FileStream(bigImgPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+
+            var wavRes = QuickPreviewLoader.LoadAsync(wavPath).GetAwaiter().GetResult();
+            Assert(wavRes.Kind == PreviewContentKind.Audio && wavRes.MediaSummary!.Contains("8000 Hz", StringComparison.Ordinal),
+                "WAV must extract safe local header metadata without playback");
+
+            var mp4Res = QuickPreviewLoader.LoadAsync(mp4Path).GetAwaiter().GetResult();
+            Assert(mp4Res.Kind == PreviewContentKind.Video && mp4Res.MediaSummary!.Contains("isom", StringComparison.Ordinal),
+                "MP4 must extract safe local ftyp metadata without playback");
+
+            var exeRes = QuickPreviewLoader.LoadAsync(exePath).GetAwaiter().GetResult();
+            var docmRes = QuickPreviewLoader.LoadAsync(docmPath).GetAwaiter().GetResult();
+            Assert(exeRes.Kind == PreviewContentKind.Unsupported && exeRes.IsExecutableBlocked &&
+                   docmRes.Kind == PreviewContentKind.Unsupported && docmRes.IsExecutableBlocked,
+                "Executables & macro-enabled files must be blocked strictly");
+
+            var binTxtRes = QuickPreviewLoader.LoadAsync(binTxtPath).GetAwaiter().GetResult();
+            Assert(binTxtRes.Kind == PreviewContentKind.Unsupported, "Binary NUL-byte .txt must degrade gracefully to Unsupported");
+
+            var unkRes = QuickPreviewLoader.LoadAsync(unknownPath).GetAwaiter().GetResult();
+            Assert(unkRes.Kind == PreviewContentKind.Unsupported && unkRes.ErrorMessage is null,
+                "Unknown format must render graceful Unsupported metadata card");
+
+            // Network/UNC strictly blocked!
+            var uncRes = QuickPreviewLoader.LoadAsync(@"\\server\share\secret.txt").GetAwaiter().GetResult();
+            var httpRes = QuickPreviewLoader.LoadAsync("https://example.com/payload.png").GetAwaiter().GetResult();
+            Assert(uncRes.IsNetworkPathBlocked && httpRes.IsNetworkPathBlocked,
+                "UNC and HTTP/HTTPS paths MUST be strictly blocked without network fetch");
+
+            // Async cancellation honored cleanly
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                bool canceled = false;
+                try { QuickPreviewLoader.LoadAsync(csvPath, cts.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { canceled = true; }
+                Assert(canceled, "Cancelled LoadAsync must honor CancellationToken");
+            }
+
+            // 4. QuickPreviewWindow UI checks: ZERO autoplay on media, blocked exe disables OpenDefault, DPI-safe positioning, cleanup & offscreen render
+            var monSvc = new MonitorService();
+            var win = new QuickPreviewWindow(monSvc);
+            try
+            {
+                win.RenderResult(wavRes);
+                Assert(!win.IsMediaPlaying, "Media preview MUST NEVER auto-play on load");
+
+                win.RenderResult(exeRes);
+                Assert(!win.IsOpenDefaultEnabled, "Blocked executable preview MUST disable Open Default button");
+
+                win.RenderResult(csvRes);
+                Assert(win.HasActivePreviewText && win.IsOpenDefaultEnabled, "CSV preview must render text and permit Open Default");
+
+                var smallPortrait = new MonitorInfoModel(IntPtr.Zero, 2, @"\\.\DISPLAY2", "Small 150%", false, -1080, 0, 1080, 1920, -1080, 0, 1080, 1860, 144, 144);
+                win.PositionOnMonitorDpiSafe(smallPortrait);
+                Assert(win.Width <= smallPortrait.WorkDipWidth && win.Left >= smallPortrait.WorkDipLeft,
+                    "QuickPreviewWindow DPI-safe positioning must clamp within narrow high-DPI portrait monitor");
+
+                // Offscreen dark & light render verification
+                ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+                byte[] darkBytes = RenderFrameworkElementOffscreen((FrameworkElement)win.Content, 780, 580);
+                ThemeManager.Instance.SelectTheme("porcelain", persist: false, transitionMs: 0);
+                byte[] lightBytes = RenderFrameworkElementOffscreen((FrameworkElement)win.Content, 780, 580);
+                Assert(darkBytes.Any(b => b != 0) && lightBytes.Any(b => b != 0) && !darkBytes.SequenceEqual(lightBytes),
+                    "QuickPreviewWindow must render distinct non-blank Dark and Light frames");
+
+                win.ClosePreview();
+                Assert(!win.HasActivePreviewImage && !win.HasActivePreviewText && !win.IsPreviewOpen,
+                    "ClosePreview must release image/text resources cleanly");
+            }
+            finally
+            {
+                win.Close();
+            }
+        }
+        finally
+        {
+            ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.19: Module #11 Smart Folders (Security Guards, Preview, Approval & TOCTOU Revalidation) ====================
+
+    public static void TestV3019SmartFoldersSecurityPathGuardsPreviewApprovalAndRevalidation()
+    {
+        string tempBase = Path.Combine(Path.GetTempPath(), "ik4rus_v3_sf1_" + Guid.NewGuid().ToString("N"));
+        string dataDir = Path.Combine(tempBase, "data");
+        string sandboxRoot = Path.Combine(tempBase, "authorized_folder");
+        string outsideDir = Path.Combine(tempBase, "outside_folder");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(sandboxRoot);
+        Directory.CreateDirectory(outsideDir);
+
+        try
+        {
+            using var sf = new SmartFoldersService(dataDir, enabled: false);
+
+            // 1. Strict opt-in OFF default & EMPTY authorized roots (NEVER auto-scans Downloads/private folders!)
+            Assert(!sf.IsEnabled && sf.GetConfig().AuthorizedRoots.Count == 0 && sf.GetConfig().PreviewOnlyDefault,
+                "Smart Folders MUST default OFF with empty AuthorizedRoots and PreviewOnlyDefault=true");
+
+            // 2. Path Guard security blocks (UNC, drive root, traversal, reserved names, prefix escape, self-move)
+            Assert(!SmartFolderPathGuard.ValidateAuthorizedRoot(@"\\server\share\docs").Valid, "UNC root must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateAuthorizedRoot(@"C:\").Valid, "Drive root must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateTargetSubfolder(@"..\outside").Valid, "Traversal subfolder must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateTargetSubfolder(@"C:\Windows\Temp").Valid, "Rooted subfolder must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateTargetSubfolder("CON").Valid, "Reserved device name CON must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateTargetSubfolder("NUL.txt").Valid, "Reserved device name NUL must be blocked");
+            Assert(!SmartFolderPathGuard.ValidateTargetSubfolder("bad. ").Valid, "Trailing space/dot subfolder must be blocked");
+            Assert(!SmartFolderPathGuard.IsStrictlyWithinRoot(sandboxRoot + "Evil\\a.png", sandboxRoot),
+                "Sibling prefix folder must NEVER pass root-containment check");
+            Assert(!SmartFolderPathGuard.ValidateMoveEndpoints(sandboxRoot, Path.Combine(sandboxRoot, "a.png"), Path.Combine(sandboxRoot, "a.png")).Valid,
+                "Self-move must be blocked");
+
+            // Rule upsert rejects traversal subfolder
+            Assert(!sf.UpsertRule(new SmartFolderRule { Name = "Evil", TargetSubfolder = @"..\outside", Extensions = [".png"] }).Saved,
+                "UpsertRule must reject traversal target subfolder");
+
+            // Unauthorized root rejected
+            var unauthPlan = sf.BuildPreviewPlanAsync(sandboxRoot).GetAwaiter().GetResult();
+            Assert(unauthPlan.Summary == "RootNotAuthorized" && unauthPlan.Items.Count == 0,
+                "Unauthorized folder must not be scanned");
+
+            // Authorize ONLY our isolated synthetic temp folder & enable module
+            var (added, _) = sf.AddAuthorizedRoot(sandboxRoot);
+            Assert(added, "Valid local temp fixture root must be accepted");
+            sf.SetEnabled(true);
+
+            // 3. Populate controlled synthetic fixture files
+            string imgFile = Path.Combine(sandboxRoot, "photo.png");
+            string pdfFile = Path.Combine(sandboxRoot, "invoice.pdf");
+            string raceModifyFile = Path.Combine(sandboxRoot, "mutable.txt");
+            string raceCollideFile = Path.Combine(sandboxRoot, "collide_later.txt");
+            string existingCollisionFile = Path.Combine(sandboxRoot, "already.pdf");
+            string tempDlFile = Path.Combine(sandboxRoot, "movie.mp4.crdownload");
+            string unmatchedFile = Path.Combine(sandboxRoot, "notes.unknownext");
+            string hiddenFile = Path.Combine(sandboxRoot, "secret_hidden.txt");
+
+            byte[] imgBytes = [1, 2, 3, 4, 5, 6, 7, 8];
+            byte[] pdfBytes = Encoding.UTF8.GetBytes("%PDF-1.4 synthetic invoice");
+            File.WriteAllBytes(imgFile, imgBytes);
+            File.WriteAllBytes(pdfFile, pdfBytes);
+            File.WriteAllText(raceModifyFile, "original-v1");
+            File.WriteAllText(raceCollideFile, "fresh-doc");
+            File.WriteAllText(existingCollisionFile, "new-copy");
+            File.WriteAllText(tempDlFile, "in-progress-download");
+            File.WriteAllText(unmatchedFile, "keep-in-place");
+            File.WriteAllText(hiddenFile, "hidden-data");
+            File.SetAttributes(hiddenFile, FileAttributes.Hidden);
+
+            // Pre-create collision target in Documents\already.pdf
+            string docsDir = Path.Combine(sandboxRoot, "Documents");
+            Directory.CreateDirectory(docsDir);
+            string existingDest = Path.Combine(docsDir, "already.pdf");
+            File.WriteAllText(existingDest, "EXISTING-PRECIOUS-DATA");
+
+            // Optional junction/reparse point defense test inside sandboxRoot (using NTFS junction if permitted)
+            string junctionPath = Path.Combine(sandboxRoot, "JunctionTarget");
+            bool junctionCreated = false;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junctionPath}\" \"{outsideDir}\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                };
+                using var p = System.Diagnostics.Process.Start(psi);
+                p?.WaitForExit(3000);
+                junctionCreated = Directory.Exists(junctionPath) && SmartFolderPathGuard.IsReparsePointOrSymlink(junctionPath);
+            }
+            catch { }
+
+            if (junctionCreated)
+            {
+                Assert(!SmartFolderPathGuard.ValidateMoveEndpoints(sandboxRoot, imgFile, Path.Combine(junctionPath, "photo.png")).Valid,
+                    "Move into an NTFS junction/reparse target MUST be blocked!");
+            }
+
+            // 4. Dry-run preview moves ZERO files and classifies honestly
+            var plan = sf.BuildPreviewPlanAsync(sandboxRoot).GetAwaiter().GetResult();
+            Assert(File.Exists(imgFile) && File.Exists(pdfFile), "Preview MUST NOT move any files");
+            Assert(plan.Items.Any(i => i.FileName == "photo.png" && i.Status == SmartFolderPlanItemStatus.Ready && i.CategorySubfolder == "Images"),
+                "photo.png must be planned for Images");
+            Assert(plan.Items.Any(i => i.FileName == "invoice.pdf" && i.Status == SmartFolderPlanItemStatus.Ready && i.CategorySubfolder == "Documents"),
+                "invoice.pdf must be planned for Documents");
+            Assert(plan.Items.Any(i => i.FileName == "already.pdf" && i.Status == SmartFolderPlanItemStatus.SkippedCollision),
+                "Existing destination collision must be skipped safely");
+            Assert(plan.Items.Any(i => i.FileName == "movie.mp4.crdownload" && i.Status == SmartFolderPlanItemStatus.SkippedTempOrSystem),
+                "In-progress .crdownload must be skipped to avoid misclassification");
+            Assert(plan.Items.Any(i => i.FileName == "secret_hidden.txt" && i.Status == SmartFolderPlanItemStatus.SkippedHiddenOrSystem),
+                "Hidden file must be skipped by default");
+            Assert(plan.Items.Any(i => i.FileName == "notes.unknownext" && i.Status == SmartFolderPlanItemStatus.SkippedNoRule),
+                "Unmatched extension must be skipped");
+
+            // 5. Commit without explicit approval token MUST be refused!
+            var noTokenRes = sf.ExecuteApprovedPlanAsync(plan, approvalToken: null).GetAwaiter().GetResult();
+            Assert(!noTokenRes.Accepted && noTokenRes.MovedCount == 0, "Commit without approval token must be refused");
+
+            // 6. Simulate TOCTOU races right BEFORE approved commit!
+            File.WriteAllText(raceModifyFile, "tampered-after-preview-plan!!");
+            string destCollideLater = Path.Combine(docsDir, "collide_later.txt");
+            File.WriteAllText(destCollideLater, "APPEARED-BEFORE-COMMIT");
+
+            var token = sf.IssueApprovalToken(plan);
+            var commitRes = sf.ExecuteApprovedPlanAsync(plan, token).GetAwaiter().GetResult();
+            Assert(commitRes.Accepted && commitRes.MovedCount == 2 && commitRes.FailedOrRefusedCount == 2,
+                $"Expected partial commit (2 moved, 2 TOCTOU-refused), got moved={commitRes.MovedCount} failed={commitRes.FailedOrRefusedCount}");
+
+            // Replay of same token MUST be rejected!
+            var replayRes = sf.ExecuteApprovedPlanAsync(plan, token).GetAwaiter().GetResult();
+            Assert(!replayRes.Accepted && replayRes.Message == "ApprovalTokenAlreadyConsumed",
+                "Replaying a consumed approval token MUST be rejected");
+
+            // Verify exact data preservation and ZERO overwrite/deletion!
+            string movedImg = Path.Combine(sandboxRoot, "Images", "photo.png");
+            string movedPdf = Path.Combine(sandboxRoot, "Documents", "invoice.pdf");
+            Assert(File.Exists(movedImg) && File.ReadAllBytes(movedImg).SequenceEqual(imgBytes), "Moved image must preserve exact bytes");
+            Assert(File.Exists(movedPdf) && File.ReadAllBytes(movedPdf).SequenceEqual(pdfBytes), "Moved PDF must preserve exact bytes");
+            Assert(File.Exists(raceModifyFile) && File.ReadAllText(raceModifyFile) == "tampered-after-preview-plan!!",
+                "Modified-since-plan file must stay untouched at source");
+            Assert(File.Exists(raceCollideFile) && File.ReadAllText(destCollideLater) == "APPEARED-BEFORE-COMMIT",
+                "Late-colliding destination must NEVER be overwritten");
+            Assert(File.ReadAllText(existingDest) == "EXISTING-PRECIOUS-DATA",
+                "Pre-existing destination file must NEVER be overwritten");
+            Assert(File.Exists(tempDlFile) && File.Exists(unmatchedFile), "Skipped files must remain untouched");
+        }
+        finally
+        {
+            try
+            {
+                string hiddenPath = Path.Combine(sandboxRoot, "secret_hidden.txt");
+                if (File.Exists(hiddenPath)) File.SetAttributes(hiddenPath, FileAttributes.Normal);
+            }
+            catch { }
+            try
+            {
+                string junc = Path.Combine(sandboxRoot, "JunctionTarget");
+                if (Directory.Exists(junc)) Directory.Delete(junc, recursive: false);
+            }
+            catch { }
+            if (Directory.Exists(tempBase)) Directory.Delete(tempBase, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.20: Module #11 Smart Folders (Durable Conflict-Aware Undo & Opt-In Preview-Only Watching) ====================
+
+    public static void TestV3020SmartFoldersDurableUndoConflictsWatchingAndPersistence()
+    {
+        string tempBase = Path.Combine(Path.GetTempPath(), "ik4rus_v3_sf2_" + Guid.NewGuid().ToString("N"));
+        string dataDir = Path.Combine(tempBase, "data");
+        string sandboxRoot = Path.Combine(tempBase, "watched_root");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(sandboxRoot);
+
+        try
+        {
+            string f1 = Path.Combine(sandboxRoot, "a.png");
+            string f2 = Path.Combine(sandboxRoot, "b.pdf");
+            string f3 = Path.Combine(sandboxRoot, "c.zip");
+            File.WriteAllText(f1, "payload-A");
+            File.WriteAllText(f2, "payload-B");
+            File.WriteAllText(f3, "payload-C");
+
+            string batchId;
+            using (var sf1 = new SmartFoldersService(dataDir, enabled: true))
+            {
+                Assert(sf1.AddAuthorizedRoot(sandboxRoot).Added, "Must authorize temp fixture root");
+                var plan = sf1.BuildPreviewPlanAsync(sandboxRoot).GetAwaiter().GetResult();
+                Assert(plan.ReadyCount == 3, $"Expected 3 ready files, got {plan.ReadyCount}");
+                var tok = sf1.IssueApprovalToken(plan);
+                var commit = sf1.ExecuteApprovedPlanAsync(plan, tok).GetAwaiter().GetResult();
+                Assert(commit.Accepted && commit.MovedCount == 3 && !string.IsNullOrEmpty(commit.BatchId),
+                    "Expected 3 files committed cleanly");
+                batchId = commit.BatchId!;
+            }
+
+            // Reload fresh SmartFoldersService instance -> verify durable undo journal survived restart!
+            using var sf2 = new SmartFoldersService(dataDir, enabled: true);
+            Assert(sf2.GetJournalBatches().Any(b => b.BatchId == batchId && b.Entries.Count == 3),
+                "Durable journal batch must reload cleanly after restart");
+
+            // Create two real undo conflicts before undoing:
+            // 1) Modify moved b.pdf in Documents -> Undo MUST refuse so user's edit is NOT reverted blindly
+            string movedB = Path.Combine(sandboxRoot, "Documents", "b.pdf");
+            File.WriteAllText(movedB, "USER-EDITED-CONTENT-B");
+            // 2) Place a new file at original c.zip path -> Undo MUST refuse so new file is NOT overwritten!
+            File.WriteAllText(f3, "NEW-FILE-OCCUPYING-C");
+
+            var undo1 = sf2.UndoBatchAsync(batchId).GetAwaiter().GetResult();
+            Assert(undo1.FoundBatch && undo1.UndoneCount == 1 && undo1.ConflictOrFailedCount == 2,
+                $"Expected partial conflict-aware undo (1 undone, 2 conflicts), got undone={undo1.UndoneCount} conflicts={undo1.ConflictOrFailedCount}");
+            Assert(File.Exists(f1) && File.ReadAllText(f1) == "payload-A", "Unconflicted a.png must be restored cleanly");
+            Assert(File.ReadAllText(movedB) == "USER-EDITED-CONTENT-B" && !File.Exists(f2),
+                "Modified moved file must NOT be reverted over original path");
+            Assert(File.ReadAllText(f3) == "NEW-FILE-OCCUPYING-C" && File.Exists(Path.Combine(sandboxRoot, "Archives", "c.zip")),
+                "Occupied original target must NEVER be overwritten on undo");
+
+            // Resolve conflict on c.zip and re-run Undo -> restores c.zip without disturbing already-undone a.png!
+            File.Delete(f3);
+            var undo2 = sf2.UndoBatchAsync(batchId).GetAwaiter().GetResult();
+            Assert(undo2.UndoneCount == 1 && undo2.AlreadyUndoneCount == 1 && undo2.ConflictOrFailedCount == 1 &&
+                   File.Exists(f3) && File.ReadAllText(f3) == "payload-C",
+                "Second undo after resolving target occupancy must restore remaining unconflicted item cleanly");
+
+            // Opt-in event-driven FileSystemWatcher (preview-only default: NEVER auto-moves!)
+            Assert(sf2.ActiveWatcherCount == 0, "Watchers must remain inactive until explicitly enabled");
+            var previewSignal = new ManualResetEventSlim(false);
+            SmartFolderPlan? watchedPlan = null;
+            sf2.PreviewPlanReady += p => { watchedPlan = p; previewSignal.Set(); };
+
+            var cfg = sf2.GetConfig();
+            cfg.EnableEventWatching = true;
+            cfg.WatchDebounceMs = 150;
+            sf2.UpdateConfig(cfg);
+            Assert(sf2.ActiveWatcherCount == 1, "Enabled watching on 1 authorized root must start exactly 1 FileSystemWatcher");
+
+            string dropped = Path.Combine(sandboxRoot, "incoming_watch.png");
+            File.WriteAllText(dropped, "watch-fixture");
+            bool fired = previewSignal.Wait(TimeSpan.FromSeconds(4));
+            Assert(fired && watchedPlan is not null && watchedPlan.Items.Any(i => i.FileName == "incoming_watch.png" && i.Status == SmartFolderPlanItemStatus.Ready),
+                "Event-driven watcher must emit debounced dry-run preview plan");
+            Assert(File.Exists(dropped) && !File.Exists(Path.Combine(sandboxRoot, "Images", "incoming_watch.png")),
+                "Watcher MUST stay preview-only and NEVER auto-move files without explicit user approval");
+
+            sf2.SetEnabled(false);
+            Assert(sf2.ActiveWatcherCount == 0, "Disabling Smart Folders must stop & dispose all FileSystemWatchers");
+        }
+        finally
+        {
+            if (Directory.Exists(tempBase)) Directory.Delete(tempBase, recursive: true);
+        }
+    }
+
+    // ==================== V3.0.21: DEV.4 Settings Studios, Lazy Hub, TR/EN, Command Space & Dark/Light Offscreen Visuals ====================
+
+    public static void TestV3021Dev4SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals(Action ensureWpf)
+    {
+        ensureWpf();
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dev4ui_" + Guid.NewGuid().ToString("N"));
+        string fixtureFolder = Path.Combine(tempDir, "ui_fixture_folder");
+        Directory.CreateDirectory(tempDir);
+        Directory.CreateDirectory(fixtureFolder);
+        try
+        {
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            var store = new SettingsStore(settingsPath);
+            store.Load();
+
+            // 1. Strict OFF defaults for new DEV.4 modules & lazy ServiceHub
+            Assert(!store.Current.EnableWindowPeek && !store.Current.EnableSmartFolders && !store.Current.SmartFoldersEnableWatching,
+                "Window Peek & Smart Folders MUST default OFF");
+            Assert(store.Current.UniversalPreviewMaxTextKb == 256 && store.Current.UniversalPreviewEnableArchiveListing && store.Current.UniversalPreviewEnableTableView,
+                "Universal Preview defaults mismatch");
+
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(store, monSvc);
+            Assert(!hub.HasCreatedWindowPeek && !hub.HasCreatedSmartFolders,
+                "WindowPeek & SmartFolders services must remain lazy until accessed or enabled");
+
+            using var hk = new GlobalHotkeyService();
+            var settingsWin = new SettingsWindow(store, monSvc, hk, serviceHub: hub);
+            try
+            {
+                Assert(settingsWin.WindowPeekStudio is not null &&
+                       settingsWin.UniversalPreviewStudio is not null &&
+                       settingsWin.SmartFoldersStudio is not null,
+                    "SettingsWindow must host WindowPeekStudio, UniversalPreviewStudio, and SmartFoldersStudio");
+
+                // 2. Settings search TR & EN keywords
+                Assert(settingsWin.FilterSectionsByQuery("window peek").Contains("workspaces"), "Settings search must find window peek");
+                Assert(settingsWin.FilterSectionsByQuery("pencere onizleme").Contains("workspaces"), "Settings search must find pencere onizleme");
+                Assert(settingsWin.FilterSectionsByQuery("universal preview").Contains("quick_preview"), "Settings search must find universal preview");
+                Assert(settingsWin.FilterSectionsByQuery("evrensel onizleme").Contains("quick_preview"), "Settings search must find evrensel onizleme");
+                Assert(settingsWin.FilterSectionsByQuery("smart folders").Contains("shelf"), "Settings search must find smart folders");
+                Assert(settingsWin.FilterSectionsByQuery("akilli klasor").Contains("shelf"), "Settings search must find akilli klasor");
+
+                // 3. Live TR <-> EN switching across all 3 DEV.4 studio views
+                LocalizationService.Instance.Language = "en";
+                settingsWin.WindowPeekStudio!.Refresh();
+                settingsWin.UniversalPreviewStudio!.Refresh();
+                settingsWin.SmartFoldersStudio!.Refresh();
+                Assert(settingsWin.WindowPeekStudio.StatusSummary.Contains("Disabled", StringComparison.OrdinalIgnoreCase), "WindowPeekStudio EN status mismatch");
+                Assert(settingsWin.UniversalPreviewStudio.SafetySummaryText.Contains("never executed", StringComparison.OrdinalIgnoreCase), "UniversalPreviewStudio EN safety text mismatch");
+                Assert(settingsWin.SmartFoldersStudio.StatusSummary.Contains("Disabled", StringComparison.OrdinalIgnoreCase), "SmartFoldersStudio EN status mismatch");
+
+                LocalizationService.Instance.Language = "tr";
+                settingsWin.WindowPeekStudio.Refresh();
+                settingsWin.UniversalPreviewStudio.Refresh();
+                settingsWin.SmartFoldersStudio.Refresh();
+                Assert(settingsWin.WindowPeekStudio.StatusSummary.Contains("Devre dışı", StringComparison.OrdinalIgnoreCase), "WindowPeekStudio TR status mismatch");
+                Assert(settingsWin.UniversalPreviewStudio.SafetySummaryText.Contains("çalıştırılmaz", StringComparison.OrdinalIgnoreCase), "UniversalPreviewStudio TR safety text mismatch");
+                Assert(settingsWin.SmartFoldersStudio.StatusSummary.Contains("Devre dışı", StringComparison.OrdinalIgnoreCase), "SmartFoldersStudio TR status mismatch");
+
+                // 4. End-to-end SmartFoldersStudioView Preview -> Approve & Commit -> Undo in isolated temp fixture
+                string uiFile = Path.Combine(fixtureFolder, "ui_doc.pdf");
+                File.WriteAllText(uiFile, "synthetic-ui-doc");
+                hub.SmartFolders.SetEnabled(true);
+                hub.SmartFolders.AddAuthorizedRoot(fixtureFolder);
+                settingsWin.SmartFoldersStudio.Refresh();
+
+                var uiPlan = AwaitOnDispatcher(settingsWin.SmartFoldersStudio.RunPreviewAsync(fixtureFolder));
+                Assert(uiPlan is not null && uiPlan.ReadyCount == 1 && settingsWin.SmartFoldersStudio.PreviewItemCount == 1,
+                    "SmartFoldersStudioView Preview must populate concrete Source -> Destination item");
+
+                var uiCommit = AwaitOnDispatcher(settingsWin.SmartFoldersStudio.RunApproveAndCommitAsync());
+                Assert(uiCommit is not null && uiCommit.MovedCount == 1 && File.Exists(Path.Combine(fixtureFolder, "Documents", "ui_doc.pdf")),
+                    "SmartFoldersStudioView Approve & Move must commit approved file");
+
+                var uiUndo = AwaitOnDispatcher(settingsWin.SmartFoldersStudio.RunUndoLastBatchAsync());
+                Assert(uiUndo.UndoneCount == 1 && File.Exists(uiFile),
+                    "SmartFoldersStudioView Undo must restore file cleanly");
+
+                // 5. Offscreen Dark & Light theme RenderTargetBitmap verification for all 3 studio views
+                foreach (FrameworkElement view in new FrameworkElement[] { settingsWin.WindowPeekStudio, settingsWin.UniversalPreviewStudio, settingsWin.SmartFoldersStudio })
+                {
+                    ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
+                    byte[] darkPx = RenderFrameworkElementOffscreen(view, 560, 320);
+                    ThemeManager.Instance.SelectTheme("porcelain", persist: false, transitionMs: 0);
+                    byte[] lightPx = RenderFrameworkElementOffscreen(view, 560, 320);
+                    Assert(darkPx.Any(b => b != 0) && lightPx.Any(b => b != 0) && !darkPx.SequenceEqual(lightPx),
+                        $"{view.GetType().Name} must render distinct non-blank Dark and Light frames");
+                }
+            }
+            finally
+            {
+                settingsWin.Close();
+            }
+
+            // 6. Command Space DEV.4 routes (TR & EN)
+            var indexer = new AppIndexer();
+            var search = new SearchEngine(indexer, store);
+            Assert(search.Search("> window peek").Items.Any(r => r.Target == "ik4rus://window-peek/cycle"), "Command Space > window peek missing");
+            Assert(search.Search("> pencere onizleme").Items.Any(r => r.Target == "ik4rus://window-peek/cycle"), "Command Space > pencere onizleme missing");
+            Assert(search.Search("> universal preview").Items.Any(r => r.Target == "ik4rus://settings/quick_preview"), "Command Space > universal preview missing");
+            Assert(search.Search("> evrensel onizleme").Items.Any(r => r.Target == "ik4rus://settings/quick_preview"), "Command Space > evrensel onizleme missing");
+            Assert(search.Search("> smart folders").Items.Any(r => r.Target == "ik4rus://settings/shelf"), "Command Space > smart folders missing");
+            Assert(search.Search("> smart folders undo").Items.Any(r => r.Target == "ik4rus://smart-folders/undo"), "Command Space > smart folders undo missing");
+            Assert(search.Search("> akilli klasor geri al").Items.Any(r => r.Target == "ik4rus://smart-folders/undo"), "Command Space > akilli klasor geri al missing");
+        }
+        finally
+        {
+            LocalizationService.Instance.Language = "tr";
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }

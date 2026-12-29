@@ -302,6 +302,16 @@ public sealed class AppSettings
     public string AmbientLightingScope { get; set; } = "DynamicCore"; // DynamicCore | WholeApp | AccentPreviewOnly
     public double AmbientLightingSampleRateHz { get; set; } = 2.0;
 
+    // V3.0-DEV.4 Modules (STRICTLY opt-in OFF by default for new modules; Universal Preview reuses EnableQuickPreview)
+    public bool EnableWindowPeek { get; set; } = false;
+    public string WindowPeekModifiers { get; set; } = "Alt+Shift";
+    public string WindowPeekKey { get; set; } = "K";
+    public int UniversalPreviewMaxTextKb { get; set; } = 256; // 64..1024 KB bounded read-only cap
+    public bool UniversalPreviewEnableTableView { get; set; } = true;
+    public bool UniversalPreviewEnableArchiveListing { get; set; } = true;
+    public bool EnableSmartFolders { get; set; } = false;
+    public bool SmartFoldersEnableWatching { get; set; } = false;
+
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];
     public List<RecentLaunchEntry> RecentLaunches { get; set; } = [];

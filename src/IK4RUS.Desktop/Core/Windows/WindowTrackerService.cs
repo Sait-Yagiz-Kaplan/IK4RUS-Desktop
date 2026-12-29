@@ -259,10 +259,14 @@ public sealed class Win32WindowTrackerBackend : IWindowTrackerBackend
             bool isProtected = false;
             try
             {
-                if (GetWindowDisplayAffinity(hwnd, out uint affinity) && affinity != WDA_NONE)
+                // Fail closed: if display affinity cannot be verified on an eligible window, treat as protected.
+                if (!GetWindowDisplayAffinity(hwnd, out uint affinity) || affinity != WDA_NONE)
                     isProtected = true;
             }
-            catch { }
+            catch
+            {
+                isProtected = true;
+            }
 
             var mru = mruLookup.TryGetValue(hwnd, out var pair)
                 ? pair

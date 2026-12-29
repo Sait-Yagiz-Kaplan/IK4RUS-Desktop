@@ -18,10 +18,12 @@ public partial class QuickPreviewWindow : Window
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _pdfPageCts;
     private PdfPreviewSession? _activePdfSession;
+    private UniversalPreviewOptions _options = UniversalPreviewOptions.Default;
     private int _pdfCurrentPage;
     private IReadOnlyList<string> _siblings = [];
     private int _currentIndex = -1;
     private string? _currentPath;
+    private PreviewLoadResult? _lastResult;
     private double _zoom = 1.0;
     private bool _isPlayingMedia;
     private bool _updatingSlider;
@@ -29,6 +31,9 @@ public partial class QuickPreviewWindow : Window
     public bool IsPreviewOpen { get; private set; }
     internal bool HasActivePreviewImage => PreviewImage.Source is not null;
     internal bool HasActivePreviewText => !string.IsNullOrEmpty(TextPreviewBox.Text);
+    internal bool IsMediaPlaying => _isPlayingMedia;
+    internal bool IsOpenDefaultEnabled => BtnOpenDefault.IsEnabled;
+    internal PreviewLoadResult? LastResult => _lastResult;
 
     public QuickPreviewWindow(MonitorService monitorService)
     {
@@ -46,6 +51,55 @@ public partial class QuickPreviewWindow : Window
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             NativeMethods.ApplyToolWindowStyle(hwnd, noActivate: false);
         };
+
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
+        ApplyLocalization();
+    }
+
+    public void ConfigureOptions(UniversalPreviewOptions options)
+    {
+        _options = (options ?? UniversalPreviewOptions.Default).Normalize();
+    }
+
+    public void ApplyLocalization()
+    {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        Title = tr ? "IK4RUS Evrensel Önizleme" : "IK4RUS Universal Preview";
+        LoadingLabel.Text = tr ? "Yükleniyor..." : "Loading...";
+        BtnOpenDefault.Content = tr ? "Varsayılanla Aç" : "Open Default";
+        BtnPrev.ToolTip = tr ? "Önceki dosya" : "Previous file";
+        BtnNext.ToolTip = tr ? "Sonraki dosya" : "Next file";
+        BtnPdfPrevPage.ToolTip = tr ? "Önceki sayfa" : "Previous page";
+        BtnPdfNextPage.ToolTip = tr ? "Sonraki sayfa" : "Next page";
+        BtnMediaStop.Content = tr ? "Durdur" : "Stop";
+        BtnMediaPlayPause.Content = _isPlayingMedia
+            ? (tr ? "Duraklat" : "Pause")
+            : (tr ? "Oynat" : "Play");
+        int capKb = Math.Max(64, _options.MaxTextPreviewBytes / 1024);
+        TextTruncatedBanner.Text = tr
+            ? $"Büyük dosya · ilk {capKb} KB salt okunur olarak gösteriliyor"
+            : $"Large file · showing first {capKb} KB read-only";
+        if (_activePdfSession is not null)
+            UpdatePdfPageToolbar();
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (!Dispatcher.HasShutdownStarted)
+            Dispatcher.BeginInvoke(ApplyLocalization);
+    }
+
+    public void PositionOnMonitorDpiSafe(MonitorInfoModel monitor)
+    {
+        double margin = 24.0;
+        double maxW = Math.Max(MinWidth, monitor.WorkDipWidth - margin * 2);
+        double maxH = Math.Max(MinHeight, monitor.WorkDipHeight - margin * 2);
+        double targetW = Math.Clamp(Width > 0 ? Width : 780.0, MinWidth, maxW);
+        double targetH = Math.Clamp(Height > 0 ? Height : 580.0, MinHeight, maxH);
+        Width = targetW;
+        Height = targetH;
+        Left = monitor.WorkDipLeft + Math.Max(margin, (monitor.WorkDipWidth - targetW) / 2.0);
+        Top = monitor.WorkDipTop + Math.Max(margin, (monitor.WorkDipHeight - targetH) / 2.0);
     }
 
     public void ApplyPanelOpacity(double opacity)
@@ -81,8 +135,7 @@ public partial class QuickPreviewWindow : Window
         if (!IsVisible)
         {
             var m = monitor ?? _monitorService.ResolveTargetMonitor("Cursor", string.Empty);
-            Left = m.WorkDipLeft + (m.WorkDipWidth - Width) / 2.0;
-            Top = m.WorkDipTop + (m.WorkDipHeight - Height) / 2.0;
+            PositionOnMonitorDpiSafe(m);
             IsPreviewOpen = true;
             Show();
         }
@@ -108,6 +161,7 @@ public partial class QuickPreviewWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _pdfPageCts?.Cancel();
@@ -147,7 +201,7 @@ public partial class QuickPreviewWindow : Window
 
         try
         {
-            var result = await QuickPreviewLoader.LoadAsync(fullPath, token);
+            var result = await QuickPreviewLoader.LoadAsync(fullPath, _options, token);
             if (token.IsCancellationRequested) return;
             RenderResult(result);
         }
@@ -156,13 +210,17 @@ public partial class QuickPreviewWindow : Window
 
     public void RenderResult(PreviewLoadResult result)
     {
+        bool tr = LocalizationService.Instance.IsTurkish;
+        _lastResult = result;
         LoadingLabel.Visibility = Visibility.Collapsed;
         KindBadgeText.Text = result.KindTag;
         FileNameText.Text = result.DisplayName;
+        BtnOpenDefault.IsEnabled = !result.IsExecutableBlocked && !result.IsNetworkPathBlocked;
 
         string resPart = string.IsNullOrEmpty(result.ResolutionLabel) ? string.Empty : $"{result.ResolutionLabel} · ";
-        FooterMetaText.Text =
-            $"{resPart}{result.SizeLabel} · Oluşturma {result.CreatedLocal:yyyy-MM-dd HH:mm} · Değiştirme {result.ModifiedLocal:yyyy-MM-dd HH:mm}";
+        FooterMetaText.Text = tr
+            ? $"{resPart}{result.SizeLabel} · Oluşturma {result.CreatedLocal:yyyy-MM-dd HH:mm} · Değiştirme {result.ModifiedLocal:yyyy-MM-dd HH:mm}"
+            : $"{resPart}{result.SizeLabel} · Created {result.CreatedLocal:yyyy-MM-dd HH:mm} · Modified {result.ModifiedLocal:yyyy-MM-dd HH:mm}";
 
         if (!string.IsNullOrEmpty(result.ErrorMessage))
         {
@@ -184,10 +242,27 @@ public partial class QuickPreviewWindow : Window
             case PreviewContentKind.Markdown:
             case PreviewContentKind.Json:
             case PreviewContentKind.SourceCode:
-                TextPreviewBox.FontFamily = (System.Windows.Media.FontFamily)FindResource(
-                    result.Kind is PreviewContentKind.Json or PreviewContentKind.SourceCode ? "FontMono" : "FontPrimary");
+            case PreviewContentKind.Table:
+            case PreviewContentKind.Archive:
+                bool useMono = result.Kind is PreviewContentKind.Json or PreviewContentKind.SourceCode or PreviewContentKind.Table or PreviewContentKind.Archive;
+                TextPreviewBox.FontFamily = (System.Windows.Media.FontFamily)FindResource(useMono ? "FontMono" : "FontPrimary");
+                TextPreviewBox.TextWrapping = result.Kind is PreviewContentKind.Table or PreviewContentKind.Archive
+                    ? TextWrapping.NoWrap
+                    : TextWrapping.Wrap;
                 TextPreviewBox.Text = result.TextBody ?? string.Empty;
-                TextTruncatedBanner.Visibility = result.IsTextTruncated ? Visibility.Visible : Visibility.Collapsed;
+                bool showBanner = result.IsTextTruncated || result.TableTruncated || result.ArchiveTruncated || !string.IsNullOrWhiteSpace(result.SafetyNote);
+                if (result.IsTextTruncated || result.TableTruncated || result.ArchiveTruncated)
+                {
+                    int capKb = Math.Max(64, _options.MaxTextPreviewBytes / 1024);
+                    TextTruncatedBanner.Text = tr
+                        ? $"Kısıtlı salt okunur görünüm (ilk {capKb} KB / üst sınır) · {result.SafetyNote}"
+                        : $"Bounded read-only view (first {capKb} KB / cap) · {result.SafetyNote}";
+                }
+                else
+                {
+                    TextTruncatedBanner.Text = result.SafetyNote;
+                }
+                TextTruncatedBanner.Visibility = showBanner ? Visibility.Visible : Visibility.Collapsed;
                 TextPreviewPanel.Visibility = Visibility.Visible;
                 break;
 
@@ -197,11 +272,14 @@ public partial class QuickPreviewWindow : Window
                 {
                     MediaPreviewPanel.Visibility = Visibility.Visible;
                     AudioCenterBadge.Visibility = result.Kind == PreviewContentKind.Audio ? Visibility.Visible : Visibility.Collapsed;
-                    AudioTitleText.Text = result.DisplayName;
+                    AudioTitleText.Text = string.IsNullOrWhiteSpace(result.MediaSummary)
+                        ? result.DisplayName
+                        : $"{result.DisplayName}\n{result.MediaSummary}";
+                    // Strict safety: bind local URI with LoadedBehavior=Manual, NEVER auto-play!
                     MediaPlayer.Source = result.MediaUri;
                     MediaPlayer.Position = TimeSpan.Zero;
                     _isPlayingMedia = false;
-                    BtnMediaPlayPause.Content = LocalizationService.Instance.IsTurkish ? "Oynat" : "Play";
+                    BtnMediaPlayPause.Content = tr ? "Oynat" : "Play";
                 }
                 break;
 
@@ -222,33 +300,37 @@ public partial class QuickPreviewWindow : Window
                 else
                 {
                     result.PdfSession?.Dispose();
-                    string pdfDetails =
-                        $"PDF Sürümü: {result.PdfVersion}\n" +
-                        $"Sayfa Sayısı: {(result.PdfPageCount > 0 ? result.PdfPageCount.ToString() : "Bilinmiyor")}\n" +
-                        $"Boyut: {result.SizeLabel}\n" +
-                        (string.IsNullOrWhiteSpace(result.PdfTitle) ? string.Empty : $"Başlık: {result.PdfTitle}\n") +
-                        $"Yol: {result.FullPath}";
-                    ShowInfoCard(result.DisplayName, result.PdfIsPasswordProtected ? "Parola Korumalı PDF" : "PDF Belgesi (Salt Okunur)", pdfDetails, result.SafetyNote);
+                    string pdfDetails = tr
+                        ? $"PDF Sürümü: {result.PdfVersion}\nSayfa Sayısı: {(result.PdfPageCount > 0 ? result.PdfPageCount.ToString() : "Bilinmiyor")}\nBoyut: {result.SizeLabel}\n" +
+                          (string.IsNullOrWhiteSpace(result.PdfTitle) ? string.Empty : $"Başlık: {result.PdfTitle}\n") + $"Yol: {result.FullPath}"
+                        : $"PDF Version: {result.PdfVersion}\nPages: {(result.PdfPageCount > 0 ? result.PdfPageCount.ToString() : "Unknown")}\nSize: {result.SizeLabel}\n" +
+                          (string.IsNullOrWhiteSpace(result.PdfTitle) ? string.Empty : $"Title: {result.PdfTitle}\n") + $"Path: {result.FullPath}";
+                    ShowInfoCard(
+                        result.DisplayName,
+                        result.PdfIsPasswordProtected
+                            ? (tr ? "Parola Korumalı PDF" : "Password-Protected PDF")
+                            : (tr ? "PDF Belgesi (Salt Okunur)" : "PDF Document (Read-Only)"),
+                        pdfDetails,
+                        result.SafetyNote);
                 }
                 break;
 
             case PreviewContentKind.Folder:
                 string listBody = result.FolderEntries.Count > 0
                     ? string.Join('\n', result.FolderEntries)
-                    : "(Boş klasör)";
-                ShowInfoCard(result.DisplayName, $"Klasör · {result.SizeLabel}", listBody, result.SafetyNote);
+                    : (tr ? "(Boş klasör)" : "(Empty folder)");
+                ShowInfoCard(result.DisplayName, $"{(tr ? "Klasör" : "Folder")} · {result.SizeLabel}", listBody, result.SafetyNote);
                 break;
 
             default:
-                string fallbackBody =
-                    $"Biçim: {(string.IsNullOrEmpty(result.Extension) ? "Bilinmiyor" : result.Extension)}\n" +
-                    $"Boyut: {result.SizeLabel}\n" +
-                    $"Yol: {result.FullPath}\n" +
-                    $"Oluşturulma: {result.CreatedLocal:yyyy-MM-dd HH:mm:ss}\n" +
-                    $"Değiştirilme: {result.ModifiedLocal:yyyy-MM-dd HH:mm:ss}";
+                string fallbackBody = tr
+                    ? $"Biçim: {(string.IsNullOrEmpty(result.Extension) ? "Bilinmiyor" : result.Extension)}\nBoyut: {result.SizeLabel}\nYol: {result.FullPath}\nOluşturulma: {result.CreatedLocal:yyyy-MM-dd HH:mm:ss}\nDeğiştirilme: {result.ModifiedLocal:yyyy-MM-dd HH:mm:ss}"
+                    : $"Format: {(string.IsNullOrEmpty(result.Extension) ? "Unknown" : result.Extension)}\nSize: {result.SizeLabel}\nPath: {result.FullPath}\nCreated: {result.CreatedLocal:yyyy-MM-dd HH:mm:ss}\nModified: {result.ModifiedLocal:yyyy-MM-dd HH:mm:ss}";
                 ShowInfoCard(
                     result.DisplayName,
-                    result.IsExecutableBlocked ? "Yürütülebilir Dosya (Engellendi)" : "Bilgi Kartı",
+                    result.IsExecutableBlocked
+                        ? (tr ? "Yürütülebilir Dosya (Engellendi)" : "Executable File (Blocked)")
+                        : (tr ? "Desteklenmeyen Biçim (Bilgi Kartı)" : "Unsupported Format (Info Card)"),
                     fallbackBody,
                     result.SafetyNote);
                 break;
@@ -279,7 +361,10 @@ public partial class QuickPreviewWindow : Window
     private void UpdatePdfPageToolbar()
     {
         if (_activePdfSession is null) return;
-        PdfPageIndicatorText.Text = $"Sayfa {_pdfCurrentPage + 1} / {_activePdfSession.PageCount}";
+        bool tr = LocalizationService.Instance.IsTurkish;
+        PdfPageIndicatorText.Text = tr
+            ? $"Sayfa {_pdfCurrentPage + 1} / {_activePdfSession.PageCount}"
+            : $"Page {_pdfCurrentPage + 1} / {_activePdfSession.PageCount}";
         BtnPdfPrevPage.IsEnabled = _pdfCurrentPage > 0;
         BtnPdfNextPage.IsEnabled = _pdfCurrentPage < _activePdfSession.PageCount - 1;
     }

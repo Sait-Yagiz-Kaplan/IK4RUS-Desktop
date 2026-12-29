@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
+using System.Xml;
 using IK4RUS.Desktop.Core.Win32;
+using IK4RUS.Desktop.Localization;
 
 namespace IK4RUS.Desktop.Core.QuickPreview;
 
@@ -16,11 +19,28 @@ public enum PreviewContentKind
     Markdown,
     Json,
     SourceCode,
+    Table,
+    Archive,
     Pdf,
     Audio,
     Video,
     Folder,
     Unsupported
+}
+
+public sealed record UniversalPreviewOptions(
+    int MaxTextPreviewBytes = QuickPreviewLoader.MaxTextPreviewBytes,
+    bool EnableArchiveListing = true,
+    bool EnableTableView = true,
+    bool AutoPlayMedia = false)
+{
+    public static UniversalPreviewOptions Default { get; } = new();
+
+    public UniversalPreviewOptions Normalize() => new(
+        MaxTextPreviewBytes: Math.Clamp(MaxTextPreviewBytes <= 0 ? QuickPreviewLoader.MaxTextPreviewBytes : MaxTextPreviewBytes, 64 * 1024, 1024 * 1024),
+        EnableArchiveListing: EnableArchiveListing,
+        EnableTableView: EnableTableView,
+        AutoPlayMedia: false); // Strict safety: never auto-play media during preview open/tests
 }
 
 public sealed class PreviewLoadResult
@@ -54,13 +74,27 @@ public sealed class PreviewLoadResult
     public bool FolderScanTruncated { get; init; }
     public List<string> FolderEntries { get; init; } = [];
 
+    public int TableRowCount { get; init; }
+    public int TableColumnCount { get; init; }
+    public bool TableTruncated { get; init; }
+
+    public int ArchiveEntryCount { get; init; }
+    public long ArchiveUncompressedBytes { get; init; }
+    public bool ArchiveHasSuspiciousPaths { get; init; }
+    public bool ArchiveTruncated { get; init; }
+    public List<string> ArchiveEntries { get; init; } = [];
+
+    public string? MediaSummary { get; init; }
     public Uri? MediaUri { get; init; }
     public bool IsExecutableBlocked { get; init; }
+    public bool IsNetworkPathBlocked { get; init; }
     public string SafetyNote { get; init; } = string.Empty;
     public string? ErrorMessage { get; init; }
 
     public string SizeLabel => Kind == PreviewContentKind.Folder
-        ? $"{FolderFileCount} dosya · {FolderSubfolderCount} klasör{(FolderScanTruncated ? "+" : "")}"
+        ? (LocalizationService.Instance.IsTurkish
+            ? $"{FolderFileCount} dosya · {FolderSubfolderCount} klasör{(FolderScanTruncated ? "+" : "")}"
+            : $"{FolderFileCount} files · {FolderSubfolderCount} folders{(FolderScanTruncated ? "+" : "")}")
         : FormatBytes(SizeBytes);
 
     public string ResolutionLabel => ImagePixelWidth > 0 && ImagePixelHeight > 0
@@ -74,9 +108,11 @@ public sealed class PreviewLoadResult
         PreviewContentKind.Markdown => "MD",
         PreviewContentKind.Json => "JSON",
         PreviewContentKind.SourceCode => string.IsNullOrEmpty(Extension) ? "CODE" : Extension.TrimStart('.').ToUpperInvariant(),
+        PreviewContentKind.Table => string.IsNullOrEmpty(Extension) ? "CSV" : Extension.TrimStart('.').ToUpperInvariant(),
+        PreviewContentKind.Archive => "ZIP",
         PreviewContentKind.Pdf => "PDF",
         PreviewContentKind.Audio => string.IsNullOrEmpty(Extension) ? "AUDIO" : Extension.TrimStart('.').ToUpperInvariant(),
-        PreviewContentKind.Video => "MP4",
+        PreviewContentKind.Video => string.IsNullOrEmpty(Extension) ? "VIDEO" : Extension.TrimStart('.').ToUpperInvariant(),
         PreviewContentKind.Folder => "DIR",
         _ => string.IsNullOrEmpty(Extension) ? "FILE" : Extension.TrimStart('.').ToUpperInvariant()
     };
@@ -101,40 +137,92 @@ public static class QuickPreviewLoader
     public const int MaxFolderScanEntries = 5000;
     public const int MaxImageDecodeEdgePx = 2048;      // Caps 4K/8K decoded image memory <= 16 MiB
     public const long MaxImageDecodedBytesBudget = 16L * 1024 * 1024;
+    public const int MaxTableRows = 200;
+    public const int MaxTableColumns = 32;
+    public const int MaxArchiveEntries = 200;
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".ico"
+    };
+
+    private static readonly HashSet<string> JsonExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".json", ".jsonc", ".iktheme", ".iklayout", ".ikprofile", ".ikpreset"
+    };
+
+    private static readonly HashSet<string> XmlExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".xml", ".xaml", ".csproj", ".props", ".targets", ".config", ".svg"
+    };
+
+    private static readonly HashSet<string> TableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".csv", ".tsv"
+    };
+
+    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"
+    };
+
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".m4v"
     };
 
     private static readonly HashSet<string> SourceCodeExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".cs", ".xaml", ".xml", ".js", ".ts", ".tsx", ".jsx", ".py", ".cpp", ".c", ".h", ".hpp",
+        ".cs", ".xaml", ".xml", ".svg", ".js", ".ts", ".tsx", ".jsx", ".py", ".cpp", ".c", ".h", ".hpp",
         ".rs", ".go", ".java", ".kt", ".ps1", ".sh", ".css", ".scss", ".html", ".htm",
-        ".yml", ".yaml", ".toml", ".ini", ".cfg", ".sql", ".csproj", ".sln", ".props", ".targets", ".log"
+        ".yml", ".yaml", ".toml", ".ini", ".cfg", ".sql", ".csproj", ".sln", ".props", ".targets",
+        ".log", ".srt", ".vtt", ".lrc", ".rb", ".php", ".swift", ".dart", ".lua", ".config"
     };
 
     private static readonly HashSet<string> BlockedExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".exe", ".msi", ".msix", ".bat", ".cmd", ".com", ".scr", ".vbs", ".vbe", ".wsf", ".hta", ".cpl", ".dll", ".sys"
+        ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".bat", ".cmd", ".com", ".scr",
+        ".vbs", ".vbe", ".wsf", ".wsh", ".hta", ".cpl", ".dll", ".sys", ".ocx", ".drv",
+        ".pif", ".lnk", ".reg", ".inf", ".jar", ".jse", ".msc", ".docm", ".xlsm", ".pptm"
     };
 
-    public static PreviewContentKind Classify(string path)
+    public static bool IsBlockedRemoteOrNetworkPath(string? rawPath)
     {
+        if (string.IsNullOrWhiteSpace(rawPath)) return true;
+        string trimmed = rawPath.Trim();
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ms-", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("\\\\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    public static PreviewContentKind Classify(string path) => Classify(path, UniversalPreviewOptions.Default);
+
+    public static PreviewContentKind Classify(string path, UniversalPreviewOptions options)
+    {
+        if (IsBlockedRemoteOrNetworkPath(path)) return PreviewContentKind.Unsupported;
         if (Directory.Exists(path)) return PreviewContentKind.Folder;
         string ext = Path.GetExtension(path);
         if (string.IsNullOrEmpty(ext)) return PreviewContentKind.Unsupported;
+        if (BlockedExecutableExtensions.Contains(ext)) return PreviewContentKind.Unsupported;
 
         if (ImageExtensions.Contains(ext)) return PreviewContentKind.Image;
         if (ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)) return PreviewContentKind.Text;
         if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase) || ext.Equals(".markdown", StringComparison.OrdinalIgnoreCase))
             return PreviewContentKind.Markdown;
-        if (ext.Equals(".json", StringComparison.OrdinalIgnoreCase)) return PreviewContentKind.Json;
+        if (JsonExtensions.Contains(ext)) return PreviewContentKind.Json;
+        if (options.EnableTableView && TableExtensions.Contains(ext)) return PreviewContentKind.Table;
+        if (options.EnableArchiveListing && ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)) return PreviewContentKind.Archive;
         if (SourceCodeExtensions.Contains(ext)) return PreviewContentKind.SourceCode;
         if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return PreviewContentKind.Pdf;
-        if (ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase) || ext.Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            return PreviewContentKind.Audio;
-        if (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase)) return PreviewContentKind.Video;
+        if (AudioExtensions.Contains(ext)) return PreviewContentKind.Audio;
+        if (VideoExtensions.Contains(ext)) return PreviewContentKind.Video;
         return PreviewContentKind.Unsupported;
     }
 
@@ -164,15 +252,62 @@ public static class QuickPreviewLoader
         }
     }
 
-    public static Task<PreviewLoadResult> LoadAsync(string path, CancellationToken ct = default)
+    public static Task<PreviewLoadResult> LoadAsync(string path, CancellationToken ct = default) =>
+        LoadAsync(path, UniversalPreviewOptions.Default, ct);
+
+    public static Task<PreviewLoadResult> LoadAsync(string path, UniversalPreviewOptions options, CancellationToken ct = default)
     {
-        return Task.Run(() => LoadInternal(path, ct), ct);
+        var normalized = (options ?? UniversalPreviewOptions.Default).Normalize();
+        return Task.Run(() => LoadInternal(path, normalized, ct), ct);
     }
 
-    private static PreviewLoadResult LoadInternal(string rawPath, CancellationToken ct)
+    private static PreviewLoadResult LoadInternal(string rawPath, UniversalPreviewOptions options, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        string fullPath = Path.GetFullPath(rawPath);
+        bool tr = LocalizationService.Instance.IsTurkish;
+
+        if (IsBlockedRemoteOrNetworkPath(rawPath))
+        {
+            return new PreviewLoadResult
+            {
+                FullPath = rawPath ?? string.Empty,
+                DisplayName = string.IsNullOrWhiteSpace(rawPath) ? "Unknown" : rawPath,
+                Kind = PreviewContentKind.Unsupported,
+                IsNetworkPathBlocked = true,
+                ErrorMessage = tr
+                    ? "Güvenlik: Ağ/UNC veya uzak URL kaynakları önizlenmez."
+                    : "Security: Network/UNC paths and remote URLs are never fetched or previewed.",
+                SafetyNote = tr
+                    ? "Evrensel Önizleme yalnızca yerel dosyaları salt okunur inceler."
+                    : "Universal Preview inspects local files read-only and never fetches remote content."
+            };
+        }
+
+        string fullPath;
+        try { fullPath = Path.GetFullPath(rawPath); }
+        catch
+        {
+            return new PreviewLoadResult
+            {
+                FullPath = rawPath,
+                DisplayName = rawPath,
+                Kind = PreviewContentKind.Unsupported,
+                ErrorMessage = tr ? "Geçersiz dosya yolu." : "Invalid file path."
+            };
+        }
+
+        if (IsBlockedRemoteOrNetworkPath(fullPath))
+        {
+            return new PreviewLoadResult
+            {
+                FullPath = fullPath,
+                DisplayName = Path.GetFileName(fullPath),
+                Kind = PreviewContentKind.Unsupported,
+                IsNetworkPathBlocked = true,
+                ErrorMessage = tr ? "Güvenlik: Ağ/UNC yolu engellendi." : "Security: Network/UNC path blocked."
+            };
+        }
+
         bool isDir = Directory.Exists(fullPath);
         bool isFile = !isDir && File.Exists(fullPath);
 
@@ -183,35 +318,47 @@ public static class QuickPreviewLoader
                 FullPath = fullPath,
                 DisplayName = Path.GetFileName(fullPath),
                 Kind = PreviewContentKind.Unsupported,
-                ErrorMessage = "Dosya veya klasör bulunamadı."
+                ErrorMessage = tr ? "Dosya veya klasör bulunamadı." : "File or folder not found."
             };
         }
+
+        // Prevent symlink/reparse targets from redirecting to UNC/network paths
+        try
+        {
+            string? linkTarget = isDir ? new DirectoryInfo(fullPath).LinkTarget : new FileInfo(fullPath).LinkTarget;
+            if (!string.IsNullOrWhiteSpace(linkTarget) && IsBlockedRemoteOrNetworkPath(linkTarget))
+            {
+                return new PreviewLoadResult
+                {
+                    FullPath = fullPath,
+                    DisplayName = Path.GetFileName(fullPath),
+                    Kind = PreviewContentKind.Unsupported,
+                    IsNetworkPathBlocked = true,
+                    ErrorMessage = tr ? "Güvenlik: Ağ hedefine yönlenen sembolik bağlantı engellendi." : "Security: Symlink pointing to a network/UNC target was blocked."
+                };
+            }
+        }
+        catch { }
 
         if (isDir) return LoadFolder(fullPath, ct);
 
         var fi = new FileInfo(fullPath);
         string ext = fi.Extension;
-        var kind = Classify(fullPath);
+        var kind = Classify(fullPath, options);
         bool isExec = BlockedExecutableExtensions.Contains(ext);
 
         return kind switch
         {
             PreviewContentKind.Image => LoadImage(fi, ct),
-            PreviewContentKind.Text or PreviewContentKind.Markdown or PreviewContentKind.SourceCode => LoadText(fi, kind, ct),
-            PreviewContentKind.Json => LoadJson(fi, ct),
+            PreviewContentKind.Text or PreviewContentKind.Markdown => LoadText(fi, kind, options.MaxTextPreviewBytes, ct),
+            PreviewContentKind.SourceCode => XmlExtensions.Contains(ext)
+                ? LoadXmlSafe(fi, options.MaxTextPreviewBytes, ct)
+                : LoadText(fi, kind, options.MaxTextPreviewBytes, ct),
+            PreviewContentKind.Json => LoadJson(fi, options.MaxTextPreviewBytes, ct),
+            PreviewContentKind.Table => LoadTable(fi, options.MaxTextPreviewBytes, ct),
+            PreviewContentKind.Archive => LoadZipArchive(fi, ct),
             PreviewContentKind.Pdf => LoadPdfAsync(fi, ct).GetAwaiter().GetResult(),
-            PreviewContentKind.Audio or PreviewContentKind.Video => new PreviewLoadResult
-            {
-                FullPath = fi.FullName,
-                DisplayName = fi.Name,
-                Extension = ext,
-                Kind = kind,
-                SizeBytes = fi.Length,
-                CreatedLocal = fi.CreationTime,
-                ModifiedLocal = fi.LastWriteTime,
-                MediaUri = new Uri(fi.FullName, UriKind.Absolute),
-                SafetyNote = "Salt okunur yerel medya önizlemesi"
-            },
+            PreviewContentKind.Audio or PreviewContentKind.Video => LoadMediaMetadata(fi, kind, ct),
             _ => new PreviewLoadResult
             {
                 FullPath = fi.FullName,
@@ -223,8 +370,12 @@ public static class QuickPreviewLoader
                 ModifiedLocal = fi.LastWriteTime,
                 IsExecutableBlocked = isExec,
                 SafetyNote = isExec
-                    ? "Güvenlik: Yürütülebilir dosya/komut dosyası önizlemede kesinlikle çalıştırılmaz."
-                    : "Bu dosya biçimi için salt okunur bilgi kartı gösteriliyor."
+                    ? (tr
+                        ? "Güvenlik: Yürütülebilir dosya, makro veya komut dosyası önizlemede kesinlikle çalıştırılmaz."
+                        : "Security: Executables, macros, and scripts are never executed in preview.")
+                    : (tr
+                        ? "Bu dosya biçimi için salt okunur bilgi kartı gösteriliyor."
+                        : "Showing read-only metadata card for this unsupported file format.")
             }
         };
     }
@@ -332,11 +483,13 @@ public static class QuickPreviewLoader
         }
     }
 
-    private static PreviewLoadResult LoadText(FileInfo fi, PreviewContentKind kind, CancellationToken ct)
+    private static PreviewLoadResult LoadText(FileInfo fi, PreviewContentKind kind, int maxBytes, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        bool truncated = fi.Length > MaxTextPreviewBytes;
-        int toRead = (int)Math.Min(fi.Length, MaxTextPreviewBytes);
+        bool tr = LocalizationService.Instance.IsTurkish;
+        int cap = Math.Clamp(maxBytes, 64 * 1024, 1024 * 1024);
+        bool truncated = fi.Length > cap;
+        int toRead = (int)Math.Min(fi.Length, cap);
         byte[] buf = new byte[toRead];
 
         using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -352,7 +505,38 @@ public static class QuickPreviewLoader
             if (offset < toRead) Array.Resize(ref buf, offset);
         }
 
+        // Guard against binary payloads masquerading as text/code (excluding valid UTF-16 BOM)
+        bool isUtf16Bom = buf.Length >= 2 && ((buf[0] == 0xFF && buf[1] == 0xFE) || (buf[0] == 0xFE && buf[1] == 0xFF));
+        if (!isUtf16Bom && ContainsBinaryNullBytes(buf))
+        {
+            return new PreviewLoadResult
+            {
+                FullPath = fi.FullName,
+                DisplayName = fi.Name,
+                Extension = fi.Extension,
+                Kind = PreviewContentKind.Unsupported,
+                SizeBytes = fi.Length,
+                CreatedLocal = fi.CreationTime,
+                ModifiedLocal = fi.LastWriteTime,
+                SafetyNote = tr
+                    ? "İkili (binary) veri tespit edildi · salt okunur bilgi kartı gösteriliyor."
+                    : "Binary payload detected · showing safe read-only metadata card."
+            };
+        }
+
         string text = DecodeUtf8Safe(buf);
+        bool isHtmlOrSvg = fi.Extension.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+                           fi.Extension.Equals(".htm", StringComparison.OrdinalIgnoreCase) ||
+                           fi.Extension.Equals(".svg", StringComparison.OrdinalIgnoreCase);
+
+        string safety = isHtmlOrSvg
+            ? (tr
+                ? "Salt okunur kaynak metin · HTML/SVG etkin içeriği, betikler ve harici ağ istekleri kesinlikle çalıştırılmaz"
+                : "Read-only plain source · Active HTML/SVG content, scripts, and external network fetches are never executed")
+            : (tr
+                ? "Salt okunur metin inceleme · hiçbir kod veya makro çalıştırılmaz"
+                : "Read-only text inspection · zero code or macro execution");
+
         return new PreviewLoadResult
         {
             FullPath = fi.FullName,
@@ -364,20 +548,21 @@ public static class QuickPreviewLoader
             ModifiedLocal = fi.LastWriteTime,
             TextBody = text,
             IsTextTruncated = truncated,
-            SafetyNote = "Salt okunur metin inceleme · hiçbir kod veya makro çalıştırılmaz"
+            SafetyNote = safety
         };
     }
 
-    private static PreviewLoadResult LoadJson(FileInfo fi, CancellationToken ct)
+    private static PreviewLoadResult LoadJson(FileInfo fi, int maxBytes, CancellationToken ct)
     {
-        var raw = LoadText(fi, PreviewContentKind.Json, ct);
-        if (raw.IsTextTruncated || string.IsNullOrWhiteSpace(raw.TextBody))
+        var raw = LoadText(fi, PreviewContentKind.Json, maxBytes, ct);
+        if (raw.Kind != PreviewContentKind.Json || raw.IsTextTruncated || string.IsNullOrWhiteSpace(raw.TextBody))
             return raw;
 
         try
         {
-            using var doc = JsonDocument.Parse(raw.TextBody);
+            using var doc = JsonDocument.Parse(raw.TextBody, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             string pretty = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+            bool tr = LocalizationService.Instance.IsTurkish;
             return new PreviewLoadResult
             {
                 FullPath = raw.FullPath,
@@ -389,13 +574,343 @@ public static class QuickPreviewLoader
                 ModifiedLocal = raw.ModifiedLocal,
                 TextBody = pretty,
                 IsTextTruncated = false,
-                SafetyNote = "Doğrulanmış salt okunur JSON önizleme"
+                SafetyNote = tr ? "Doğrulanmış salt okunur JSON önizleme" : "Validated read-only JSON preview"
             };
         }
         catch
         {
             return raw;
         }
+    }
+
+    /// <summary>
+    /// Safe read-only XML/XAML/SVG pretty-printer with DTD/XXE/external-resolver strictly prohibited.
+    /// </summary>
+    private static PreviewLoadResult LoadXmlSafe(FileInfo fi, int maxBytes, CancellationToken ct)
+    {
+        var raw = LoadText(fi, PreviewContentKind.SourceCode, maxBytes, ct);
+        if (raw.Kind != PreviewContentKind.SourceCode || raw.IsTextTruncated || string.IsNullOrWhiteSpace(raw.TextBody))
+            return raw;
+
+        try
+        {
+            var readerSettings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                IgnoreComments = false,
+                IgnoreWhitespace = true,
+                MaxCharactersFromEntities = 0,
+                MaxCharactersInDocument = maxBytes * 2L
+            };
+            var sb = new StringBuilder();
+            var writerSettings = new XmlWriterSettings
+            {
+                Indent = true,
+                IndentChars = "  ",
+                OmitXmlDeclaration = false,
+                NewLineChars = "\n"
+            };
+            using (var sr = new StringReader(raw.TextBody))
+            using (var reader = XmlReader.Create(sr, readerSettings))
+            using (var writer = XmlWriter.Create(sb, writerSettings))
+            {
+                while (reader.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    writer.WriteNode(reader, defattr: false);
+                }
+            }
+
+            if (sb.Length > 0)
+            {
+                return new PreviewLoadResult
+                {
+                    FullPath = raw.FullPath,
+                    DisplayName = raw.DisplayName,
+                    Extension = raw.Extension,
+                    Kind = PreviewContentKind.SourceCode,
+                    SizeBytes = raw.SizeBytes,
+                    CreatedLocal = raw.CreatedLocal,
+                    ModifiedLocal = raw.ModifiedLocal,
+                    TextBody = sb.ToString(),
+                    IsTextTruncated = false,
+                    SafetyNote = raw.SafetyNote
+                };
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+
+        return raw;
+    }
+
+    /// <summary>
+    /// Bounded read-only CSV/TSV tabular preview (max 200 rows, max 32 columns, zero formula/macro evaluation).
+    /// </summary>
+    private static PreviewLoadResult LoadTable(FileInfo fi, int maxBytes, CancellationToken ct)
+    {
+        var raw = LoadText(fi, PreviewContentKind.Table, maxBytes, ct);
+        if (raw.Kind != PreviewContentKind.Table || string.IsNullOrEmpty(raw.TextBody))
+            return raw;
+
+        char delim = fi.Extension.Equals(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : ',';
+        var rows = new List<string[]>(64);
+        int maxCols = 0;
+        bool rowsTruncated = raw.IsTextTruncated;
+
+        using (var sr = new StringReader(raw.TextBody))
+        {
+            string? line;
+            while ((line = sr.ReadLine()) is not null)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (rows.Count >= MaxTableRows)
+                {
+                    rowsTruncated = true;
+                    break;
+                }
+                var cells = ParseDelimitedRow(line, delim, MaxTableColumns);
+                if (cells.Length > maxCols) maxCols = cells.Length;
+                rows.Add(cells);
+            }
+        }
+
+        int[] colWidths = new int[maxCols];
+        foreach (var row in rows)
+        {
+            for (int c = 0; c < row.Length && c < maxCols; c++)
+                colWidths[c] = Math.Min(36, Math.Max(colWidths[c], row[c].Length));
+        }
+
+        var sb = new StringBuilder();
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            for (int c = 0; c < maxCols; c++)
+            {
+                string val = c < row.Length ? row[c] : string.Empty;
+                if (val.Length > 36) val = val[..35] + "…";
+                if (c > 0) sb.Append(" │ ");
+                sb.Append(val.PadRight(colWidths[c]));
+            }
+            sb.AppendLine();
+            if (r == 0 && rows.Count > 1)
+            {
+                for (int c = 0; c < maxCols; c++)
+                {
+                    if (c > 0) sb.Append("─┼─");
+                    sb.Append(new string('─', Math.Max(1, colWidths[c])));
+                }
+                sb.AppendLine();
+            }
+        }
+
+        bool tr = LocalizationService.Instance.IsTurkish;
+        return new PreviewLoadResult
+        {
+            FullPath = fi.FullName,
+            DisplayName = fi.Name,
+            Extension = fi.Extension,
+            Kind = PreviewContentKind.Table,
+            SizeBytes = fi.Length,
+            CreatedLocal = fi.CreationTime,
+            ModifiedLocal = fi.LastWriteTime,
+            TextBody = sb.ToString(),
+            IsTextTruncated = rowsTruncated,
+            TableRowCount = rows.Count,
+            TableColumnCount = maxCols,
+            TableTruncated = rowsTruncated,
+            SafetyNote = tr
+                ? $"Salt okunur tablo önizleme ({rows.Count} satır × {maxCols} sütun) · formüller/makrolar değerlendirilmez"
+                : $"Read-only table preview ({rows.Count} rows × {maxCols} cols) · formulas/macros are never evaluated"
+        };
+    }
+
+    private static string[] ParseDelimitedRow(string line, char delimiter, int maxCols)
+    {
+        var cells = new List<string>(8);
+        var cur = new StringBuilder();
+        bool inQuotes = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char ch = line[i];
+            if (ch == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    cur.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (ch == delimiter && !inQuotes)
+            {
+                cells.Add(cur.ToString().Trim());
+                cur.Clear();
+                if (cells.Count >= maxCols) break;
+            }
+            else
+            {
+                cur.Append(ch);
+            }
+        }
+        if (cells.Count < maxCols)
+            cells.Add(cur.ToString().Trim());
+        return cells.ToArray();
+    }
+
+    /// <summary>
+    /// Strictly read-only ZIP archive listing. NEVER extracts a single byte to disk.
+    /// Flags any path-traversal entries (`../` or rooted paths) honestly in the inspection list.
+    /// </summary>
+    private static PreviewLoadResult LoadZipArchive(FileInfo fi, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool tr = LocalizationService.Instance.IsTurkish;
+        var entries = new List<string>(32);
+        int totalCount = 0;
+        long totalUncompressed = 0;
+        bool suspicious = false;
+        bool truncated = false;
+
+        try
+        {
+            using var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: false);
+            foreach (var entry in zip.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                totalCount++;
+                totalUncompressed += Math.Max(0, entry.Length);
+
+                string norm = entry.FullName.Replace('\\', '/');
+                bool badPath = norm.StartsWith('/') || norm.Contains("../", StringComparison.Ordinal) || norm == ".." || norm.Contains(':');
+                if (badPath) suspicious = true;
+
+                if (entries.Count < MaxArchiveEntries)
+                {
+                    string prefix = badPath ? "[WARN-PATH] " : (entry.FullName.EndsWith('/') ? "[DIR]  " : "       ");
+                    entries.Add($"{prefix}{entry.FullName}  ({PreviewLoadResult.FormatBytes(entry.Length)})");
+                }
+                else
+                {
+                    truncated = true;
+                }
+            }
+
+            return new PreviewLoadResult
+            {
+                FullPath = fi.FullName,
+                DisplayName = fi.Name,
+                Extension = fi.Extension,
+                Kind = PreviewContentKind.Archive,
+                SizeBytes = fi.Length,
+                CreatedLocal = fi.CreationTime,
+                ModifiedLocal = fi.LastWriteTime,
+                ArchiveEntryCount = totalCount,
+                ArchiveUncompressedBytes = totalUncompressed,
+                ArchiveHasSuspiciousPaths = suspicious,
+                ArchiveTruncated = truncated,
+                ArchiveEntries = entries,
+                TextBody = entries.Count > 0 ? string.Join('\n', entries) : (tr ? "(Boş arşiv)" : "(Empty archive)"),
+                SafetyNote = suspicious
+                    ? (tr
+                        ? "Uyarı: Arşivde şüpheli yol geçişi (../) girdileri var · hiçbir dosya çıkarılmaz"
+                        : "Warning: Archive contains suspicious path-traversal entries · zero files extracted")
+                    : (tr
+                        ? $"Salt okunur ZIP inceleme ({totalCount} öğe, ~{PreviewLoadResult.FormatBytes(totalUncompressed)}) · çıkarma yapılmaz"
+                        : $"Read-only ZIP inspection ({totalCount} entries, ~{PreviewLoadResult.FormatBytes(totalUncompressed)}) · zero extraction")
+            };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            return new PreviewLoadResult
+            {
+                FullPath = fi.FullName,
+                DisplayName = fi.Name,
+                Extension = fi.Extension,
+                Kind = PreviewContentKind.Unsupported,
+                SizeBytes = fi.Length,
+                CreatedLocal = fi.CreationTime,
+                ModifiedLocal = fi.LastWriteTime,
+                ErrorMessage = tr ? $"ZIP arşivi okunamadı: {ex.Message}" : $"Unable to inspect ZIP archive: {ex.Message}"
+            };
+        }
+    }
+
+    /// <summary>
+    /// Local audio/video metadata probe without opening playback devices or auto-playing.
+    /// Reads at most 64 bytes of header (e.g. RIFF/WAV format or MP4 ftyp brand).
+    /// </summary>
+    private static PreviewLoadResult LoadMediaMetadata(FileInfo fi, PreviewContentKind kind, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool tr = LocalizationService.Instance.IsTurkish;
+        string summary = kind == PreviewContentKind.Audio
+            ? (tr ? "Yerel ses dosyası (otomatik oynatma kapalı)" : "Local audio file (autoplay OFF)")
+            : (tr ? "Yerel video dosyası (otomatik oynatma kapalı)" : "Local video file (autoplay OFF)");
+
+        try
+        {
+            byte[] hdr = new byte[(int)Math.Min(fi.Length, 64)];
+            if (hdr.Length > 0)
+            {
+                using var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                _ = fs.Read(hdr, 0, hdr.Length);
+
+                // Parse standard PCM RIFF/WAVE header safely
+                if (kind == PreviewContentKind.Audio && hdr.Length >= 44 &&
+                    hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F' &&
+                    hdr[8] == 'W' && hdr[9] == 'A' && hdr[10] == 'V' && hdr[11] == 'E' &&
+                    hdr[12] == 'f' && hdr[13] == 'm' && hdr[14] == 't' && hdr[15] == ' ')
+                {
+                    ushort channels = BitConverter.ToUInt16(hdr, 22);
+                    uint sampleRate = BitConverter.ToUInt32(hdr, 24);
+                    uint byteRate = BitConverter.ToUInt32(hdr, 28);
+                    ushort bitsPerSample = BitConverter.ToUInt16(hdr, 34);
+                    double estSeconds = byteRate > 0 && fi.Length > 44 ? (fi.Length - 44) / (double)byteRate : 0;
+                    summary = $"WAV PCM · {sampleRate} Hz · {channels}ch · {bitsPerSample}-bit · {estSeconds:F1}s";
+                }
+                else if (kind == PreviewContentKind.Video && hdr.Length >= 12 &&
+                    hdr[4] == 'f' && hdr[5] == 't' && hdr[6] == 'y' && hdr[7] == 'p')
+                {
+                    string brand = Encoding.ASCII.GetString(hdr, 8, 4).Trim();
+                    summary = $"ISO BMFF ({brand}) · {PreviewLoadResult.FormatBytes(fi.Length)}";
+                }
+            }
+        }
+        catch { }
+
+        return new PreviewLoadResult
+        {
+            FullPath = fi.FullName,
+            DisplayName = fi.Name,
+            Extension = fi.Extension,
+            Kind = kind,
+            SizeBytes = fi.Length,
+            CreatedLocal = fi.CreationTime,
+            ModifiedLocal = fi.LastWriteTime,
+            MediaUri = new Uri(fi.FullName, UriKind.Absolute),
+            MediaSummary = summary,
+            SafetyNote = tr
+                ? "Salt okunur yerel medya önizlemesi · otomatik oynatma kapalı"
+                : "Read-only local media preview · autoplay disabled"
+        };
+    }
+
+    private static bool ContainsBinaryNullBytes(byte[] bytes)
+    {
+        int checkLen = Math.Min(bytes.Length, 4096);
+        for (int i = 0; i < checkLen; i++)
+        {
+            if (bytes[i] == 0) return true;
+        }
+        return false;
     }
 
     private static async Task<PreviewLoadResult> LoadPdfAsync(FileInfo fi, CancellationToken ct)
@@ -683,7 +1198,9 @@ public sealed class ExplorerQuickPreviewMonitor : IDisposable
             cls.Contains("Search", StringComparison.OrdinalIgnoreCase) ||
             cls.Contains("TextBox", StringComparison.OrdinalIgnoreCase) ||
             cls.Contains("ComboBox", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("InputSite", StringComparison.OrdinalIgnoreCase))
+            cls.Contains("InputSite", StringComparison.OrdinalIgnoreCase) ||
+            cls.Contains("AutoSuggest", StringComparison.OrdinalIgnoreCase) ||
+            cls.Contains("Rename", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

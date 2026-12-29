@@ -236,8 +236,8 @@ public sealed class AmbientLightingStudioView : UserControl, IDisposable
             _swatchAccent.Background = new SolidColorBrush(snap.DominantAccent);
 
             _statusText.Text = tr
-                ? $"Durum: {snap.Status} · Örnek: {snap.SampleCount} · DRM Atlanan: {snap.ProtectedSkipCount} · Yalnızca geçici bellek (disk/ağ/dışa aktarım yok)."
-                : $"Status: {snap.Status} · Samples: {snap.SampleCount} · DRM Skipped: {snap.ProtectedSkipCount} · Transient memory only (zero disk/network/export).";
+                ? $"Durum: {snap.Status} ({snap.Reason}) · Örnek: {snap.SampleCount} · Korumalı/Doğrulanamayan Atlanan: {snap.ProtectedSkipCount} · Yalnızca geçici bellek (disk/ağ yok). WDA korumalı veya doğrulanamayan pencerelerde güvenli biçimde kapanır (fail-closed); donanım/HDCP katmanları için manuel durdurun."
+                : $"Status: {snap.Status} ({snap.Reason}) · Samples: {snap.SampleCount} · Protected/Unverifiable Skipped: {snap.ProtectedSkipCount} · Transient memory only (zero disk/network). Fails closed on WDA-protected or unverifiable windows; stop manually for hardware/HDCP-only overlays.";
 
             AutomationProperties.SetName(_chkEnable, (string)_chkEnable.Content);
             AutomationProperties.SetName(_monitorCombo, tr ? "Hedef monitör" : "Target monitor");

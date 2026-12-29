@@ -238,6 +238,7 @@ public sealed class VisualizerStudioView : UserControl, IDisposable
 
     public void RefreshLocalizedUi()
     {
+        if (_disposed) return;
         bool tr = LocalizationService.Instance.IsTurkish;
         _hdr.Text = tr ? "VISUALIZER STUDIO 2.0 · 8 GERÇEK WASAPI MODU" : "VISUALIZER STUDIO 2.0 · 8 REAL WASAPI MODES";
         _barCountLbl.Text = tr ? "Çubuk / Nokta Sayısı" : "Bar / Dot Count";
@@ -514,11 +515,15 @@ public sealed class VisualizerStudioView : UserControl, IDisposable
 
     private void AttachSpectrumSubscription()
     {
+        if (_disposed || _hub.AudioSpectrum.State == ServiceLifecycleState.Disposed) return;
         _spectrumSub?.Dispose();
         _spectrumSub = _hub.AudioSpectrum.Subscribe("visualizer-studio-preview", frame =>
         {
+            if (_disposed) return;
             _preview.Dispatcher.BeginInvoke(() =>
-                _preview.UpdateFrame(frame.ExpandedBands, frame.Waveform, frame.IsSilent));
+            {
+                if (!_disposed) _preview.UpdateFrame(frame.ExpandedBands, frame.Waveform, frame.IsSilent);
+            });
         }, desiredFps: _working.TargetFps);
     }
 

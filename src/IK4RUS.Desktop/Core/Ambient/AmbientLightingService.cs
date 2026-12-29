@@ -79,11 +79,29 @@ public interface IAmbientFrameSampler : IDisposable
     void ReleaseResources();
 }
 
+public readonly record struct ProtectedWindowProbeEntry(
+    bool IsVisible,
+    bool IsMinimized,
+    bool IsCloaked,
+    bool IsOwnProcessOrShellChrome,
+    bool BoundsQueried,
+    bool IntersectsTargetRect,
+    bool AffinityQueried,
+    uint DisplayAffinity);
+
+public readonly record struct ProtectedContentCheckResult(
+    bool ShouldBlockCapture,
+    string Reason);
+
 /// <summary>
 /// Permitted Windows GDI/DWM low-resolution transient sampler for live interactive sessions ONLY.
 /// - NEVER instantiated or invoked in automated tests or without explicit user capture start.
-/// - Checks GetWindowDisplayAffinity across visible windows intersecting the target monitor and
-///   refuses sampling immediately if any DRM/protected window (WDA_MONITOR/WDA_EXCLUDEFROMCAPTURE) is visible.
+/// - Checks GetWindowDisplayAffinity across visible, non-cloaked top-level windows intersecting the target monitor.
+/// - FAILS CLOSED: refuses sampling if any intersecting window has WDA_MONITOR/WDA_EXCLUDEFROMCAPTURE,
+///   OR if EnumWindows / GetWindowRect / GetWindowDisplayAffinity cannot reliably verify an intersecting window
+///   (e.g., elevated/PPL/access-denied windows).
+/// - Honest platform limit: Windows GDI/DWM cannot universally inspect hardware-only HDCP/PlayReady/Widevine
+///   video overlays that do not set WDA flags; users should stop Ambient Lighting during DRM playback.
 /// - Samples ONLY a tiny downsampled 32x18 transient DIB in memory and zeroes/releases GDI handles immediately.
 /// - Zero disk export, zero clipboard, zero network.
 /// </summary>
@@ -147,11 +165,15 @@ public sealed class Win32DesktopAmbientSampler : IAmbientFrameSampler
         int w = Math.Clamp(targetWidth, 16, 64);
         int h = Math.Clamp(targetHeight, 9, 36);
 
-        // 1. Respect DRM / protected content windows strictly BEFORE touching display pixels
-        if (HasProtectedWindowOnMonitor(monitor))
+        // 1. Respect DRM / protected content windows strictly BEFORE touching display pixels (fail-closed)
+        var protectionCheck = CheckRectForProtectedWindows(
+            monitor.PixelLeft, monitor.PixelTop,
+            monitor.PixelLeft + monitor.PixelWidth,
+            monitor.PixelTop + monitor.PixelHeight);
+        if (protectionCheck.ShouldBlockCapture)
         {
             ClearTransientBuffer();
-            return new AmbientFrameSample(false, ProtectedContentDetected: true, null, 0, 0, "ProtectedWindowVisibleOnMonitor");
+            return new AmbientFrameSample(false, ProtectedContentDetected: true, null, 0, 0, protectionCheck.Reason);
         }
 
         IntPtr hdcScreen = IntPtr.Zero;
@@ -217,40 +239,130 @@ public sealed class Win32DesktopAmbientSampler : IAmbientFrameSampler
         }
     }
 
-    private static bool HasProtectedWindowOnMonitor(MonitorInfoModel monitor)
+    /// <summary>
+    /// Pure deterministic fail-closed evaluator for protected-content window inspection.
+    /// Blocks capture if enumeration fails, bounds cannot be verified for a visible non-cloaked window,
+    /// affinity cannot be queried (e.g. elevated/PPL/access denied) for an intersecting window,
+    /// or any intersecting window advertises non-zero DisplayAffinity (WDA_MONITOR / WDA_EXCLUDEFROMCAPTURE).
+    /// </summary>
+    public static ProtectedContentCheckResult EvaluateProtectedWindowCheck(
+        bool enumSucceeded,
+        IReadOnlyList<ProtectedWindowProbeEntry> entries)
     {
-        bool foundProtected = false;
-        int monRight = monitor.PixelLeft + monitor.PixelWidth;
-        int monBottom = monitor.PixelTop + monitor.PixelHeight;
+        if (!enumSucceeded)
+            return new ProtectedContentCheckResult(true, "WindowEnumerationFailed_FailClosed");
 
-        EnumWindows((hwnd, _) =>
+        foreach (var entry in entries)
         {
-            if (foundProtected) return false;
-            if (!NativeMethods.IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+            if (!entry.IsVisible || entry.IsMinimized || entry.IsCloaked || entry.IsOwnProcessOrShellChrome)
+                continue;
 
-            try
+            if (!entry.BoundsQueried)
+                return new ProtectedContentCheckResult(true, "WindowBoundsUnverifiable_FailClosed");
+
+            if (!entry.IntersectsTargetRect)
+                continue;
+
+            if (!entry.AffinityQueried)
+                return new ProtectedContentCheckResult(true, "ProtectedAffinityUnverifiable_FailClosed");
+
+            if (entry.DisplayAffinity != WDA_NONE)
+                return new ProtectedContentCheckResult(true, "ProtectedWindowVisibleOnMonitor");
+        }
+
+        return new ProtectedContentCheckResult(false, "Clear");
+    }
+
+    public static ProtectedContentCheckResult CheckRectForProtectedWindows(int left, int top, int right, int bottom)
+    {
+        var entries = new List<ProtectedWindowProbeEntry>(32);
+        uint ownPid = (uint)Environment.ProcessId;
+        var classBuf = new System.Text.StringBuilder(128);
+        bool earlyBlock = false;
+        string earlyReason = string.Empty;
+
+        bool enumOk = EnumWindows((hwnd, _) =>
+        {
+            if (earlyBlock) return false;
+
+            bool visible = NativeMethods.IsWindowVisible(hwnd);
+            if (!visible) return true;
+            bool minimized = IsIconic(hwnd);
+            if (minimized) return true;
+
+            bool cloaked = NativeMethods.DwmGetWindowAttribute(
+                hwnd, NativeMethods.DWMWA_CLOAKED, out int cloakedVal, sizeof(int)) == 0 && cloakedVal != 0;
+            if (cloaked) return true;
+
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            bool isOwnOrShell = pid == ownPid;
+            if (!isOwnOrShell)
             {
-                if (GetWindowDisplayAffinity(hwnd, out uint affinity) && affinity != WDA_NONE)
+                classBuf.Clear();
+                int len = NativeMethods.GetClassName(hwnd, classBuf, classBuf.Capacity);
+                string cls = len > 0 ? classBuf.ToString() : string.Empty;
+                if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+                    or "EdgeUiInputTopWndClass")
                 {
-                    if (NativeMethods.GetWindowRect(hwnd, out var rc))
-                    {
-                        bool intersects = rc.Right > monitor.PixelLeft && rc.Left < monRight &&
-                                          rc.Bottom > monitor.PixelTop && rc.Top < monBottom &&
-                                          rc.Width > 0 && rc.Height > 0;
-                        if (intersects)
-                        {
-                            foundProtected = true;
-                            return false;
-                        }
-                    }
+                    isOwnOrShell = true;
                 }
             }
-            catch { }
+            if (isOwnOrShell) return true;
+
+            bool boundsOk = NativeMethods.GetWindowRect(hwnd, out var rc);
+            if (!boundsOk)
+            {
+                earlyBlock = true;
+                earlyReason = "WindowBoundsUnverifiable_FailClosed";
+                return false;
+            }
+
+            bool intersects = rc.Right > left && rc.Left < right &&
+                              rc.Bottom > top && rc.Top < bottom &&
+                              rc.Width > 0 && rc.Height > 0;
+            if (!intersects) return true;
+
+            bool affinityOk = false;
+            uint affinity = WDA_NONE;
+            try
+            {
+                affinityOk = GetWindowDisplayAffinity(hwnd, out affinity);
+            }
+            catch
+            {
+                affinityOk = false;
+            }
+
+            entries.Add(new ProtectedWindowProbeEntry(
+                IsVisible: true,
+                IsMinimized: false,
+                IsCloaked: false,
+                IsOwnProcessOrShellChrome: false,
+                BoundsQueried: true,
+                IntersectsTargetRect: true,
+                AffinityQueried: affinityOk,
+                DisplayAffinity: affinity));
+
+            if (!affinityOk)
+            {
+                earlyBlock = true;
+                earlyReason = "ProtectedAffinityUnverifiable_FailClosed";
+                return false;
+            }
+            if (affinity != WDA_NONE)
+            {
+                earlyBlock = true;
+                earlyReason = "ProtectedWindowVisibleOnMonitor";
+                return false;
+            }
 
             return true;
         }, IntPtr.Zero);
 
-        return foundProtected;
+        if (earlyBlock)
+            return new ProtectedContentCheckResult(true, earlyReason);
+
+        return EvaluateProtectedWindowCheck(enumOk, entries);
     }
 
     public void ReleaseResources() => ClearTransientBuffer();

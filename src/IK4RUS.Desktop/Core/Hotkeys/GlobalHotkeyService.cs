@@ -42,6 +42,7 @@ public sealed class GlobalHotkeyService : IDisposable
     public const int ScreenCaptureHotkeyId = 0x4958; // 'IX'
     public const int InstantReplaySaveHotkeyId = 0x4959; // 'IY'
     public const int NotificationHubHotkeyId = 0x494E; // 'IN'
+    public const int WindowPeekHotkeyId = 0x495A; // 'IZ'
 
     public IntPtr MessageWindowHandle => _hwndSource?.Handle ?? IntPtr.Zero;
 
@@ -66,6 +67,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private bool _screenCaptureRegistered;
     private bool _instantReplaySaveRegistered;
     private bool _notificationHubRegistered;
+    private bool _windowPeekRegistered;
     private bool _disposed;
 
     public event Action? CommandSpaceTriggered;
@@ -80,6 +82,7 @@ public sealed class GlobalHotkeyService : IDisposable
     public event Action? ScreenCaptureTriggered;
     public event Action? InstantReplaySaveTriggered;
     public event Action? NotificationHubTriggered;
+    public event Action? WindowPeekTriggered;
 
     public HotkeyRegistrationStatus CommandSpaceStatus { get; private set; } =
         new(false, false, new HotkeyBinding("Alt", "Space"), null, "Not initialized");
@@ -116,6 +119,9 @@ public sealed class GlobalHotkeyService : IDisposable
 
     public HotkeyRegistrationStatus NotificationHubStatus { get; private set; } =
         new(false, false, new HotkeyBinding("Alt+Shift", "N"), null, "Not initialized");
+
+    public HotkeyRegistrationStatus WindowPeekStatus { get; private set; } =
+        new(false, false, new HotkeyBinding("Alt+Shift", "K"), null, "Not initialized");
 
     public void Initialize()
     {
@@ -418,6 +424,30 @@ public sealed class GlobalHotkeyService : IDisposable
         return ScreenCaptureStatus;
     }
 
+    public HotkeyRegistrationStatus RegisterWindowPeekHotkey(HotkeyBinding requested, bool enabled = true)
+    {
+        Initialize();
+        UnregisterById(WindowPeekHotkeyId, ref _windowPeekRegistered);
+        if (!enabled)
+        {
+            WindowPeekStatus = new(false, false, requested, null, "Disabled");
+            return WindowPeekStatus;
+        }
+        if (requested.DisplayLabel.Equals("ALT+TAB", StringComparison.OrdinalIgnoreCase))
+        {
+            WindowPeekStatus = new(false, false, requested, null, "Refused: Windows Alt+Tab is always preserved");
+            return WindowPeekStatus;
+        }
+        if (TryRegister(WindowPeekHotkeyId, requested, out int err))
+        {
+            _windowPeekRegistered = true;
+            WindowPeekStatus = new(true, false, requested, requested, LocalizationService.Instance.Format("hotkey.active", requested.DisplayLabel));
+            return WindowPeekStatus;
+        }
+        WindowPeekStatus = new(false, false, requested, null, LocalizationService.Instance.Format("hotkey.conflict", requested.DisplayLabel, err));
+        return WindowPeekStatus;
+    }
+
     public HotkeyRegistrationStatus RegisterInstantReplaySaveHotkey(HotkeyBinding requested, bool enabled = true)
     {
         Initialize();
@@ -601,6 +631,11 @@ public sealed class GlobalHotkeyService : IDisposable
                 handled = true;
                 NotificationHubTriggered?.Invoke();
             }
+            else if (id == WindowPeekHotkeyId)
+            {
+                handled = true;
+                WindowPeekTriggered?.Invoke();
+            }
         }
         return IntPtr.Zero;
     }
@@ -622,6 +657,7 @@ public sealed class GlobalHotkeyService : IDisposable
         UnregisterById(ScreenCaptureHotkeyId, ref _screenCaptureRegistered);
         UnregisterById(InstantReplaySaveHotkeyId, ref _instantReplaySaveRegistered);
         UnregisterById(NotificationHubHotkeyId, ref _notificationHubRegistered);
+        UnregisterById(WindowPeekHotkeyId, ref _windowPeekRegistered);
 
         if (_hwndSource is not null)
         {

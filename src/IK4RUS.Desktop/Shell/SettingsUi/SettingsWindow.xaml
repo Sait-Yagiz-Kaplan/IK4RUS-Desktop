@@ -1344,6 +1344,11 @@
                                         </Grid>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- V3.0-DEV.4: Smart Folders (Feature #11) -->
+                                <Border CornerRadius="12" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <ContentControl x:Name="SmartFoldersStudioHost" />
+                                </Border>
                             </StackPanel>
 
                             <!-- 8. CLIPBOARD -->
@@ -1414,11 +1419,7 @@
                                 </Grid>
 
                                 <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineFaintBrush}" BorderThickness="1" Padding="14,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Desteklenen Salt Okunur Biçimler" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6" />
-                                        <TextBlock Text="• Görseller: PNG, JPG, JPEG, BMP, GIF, WebP (zoom + çözünürlük)\n• Metin &amp; Kod: TXT, Markdown, JSON, kaynak kod dosyaları (asenkron 256 KB)\n• Belgeler &amp; Medya: PDF (salt okunur meta), MP3, WAV, MP4, Klasör özeti\n• Güvenlik: Space tuşu sistem genelinde veya adlandırma/arama sırasında engellenmez; hiçbir executable, makro veya harici script çalıştırılmaz."
-                                                   FontFamily="{DynamicResource FontPrimary}" FontSize="11.5" Foreground="{DynamicResource SecondaryBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
+                                    <ContentControl x:Name="UniversalPreviewStudioHost" />
                                 </Border>
                             </StackPanel>
 
@@ -1557,6 +1558,11 @@
                                         <TextBlock x:Name="LblV3WorkspacesHeader" Text="V3.0 · Masaüstü Düzen Hafızası, Alanlar ve Çalışma Alanı Hafızası" FontFamily="{DynamicResource FontPrimary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
                                         <ContentControl x:Name="V3WorkspaceSuiteHost" />
                                     </StackPanel>
+                                </Border>
+
+                                <!-- V3.0-DEV.4: Window Peek (Feature #7) -->
+                                <Border CornerRadius="10" Background="{DynamicResource RecessedBrush}" BorderBrush="{DynamicResource HairlineSubtleBrush}" BorderThickness="1" Padding="14,12" Margin="0,14,0,0">
+                                    <ContentControl x:Name="WindowPeekStudioHost" />
                                 </Border>
                             </StackPanel>
 
