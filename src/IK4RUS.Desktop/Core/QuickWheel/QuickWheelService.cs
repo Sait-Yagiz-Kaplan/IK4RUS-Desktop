@@ -155,7 +155,7 @@ public static class QuickWheelActionSafetyValidator
         "command-space", "control-center", "app-switcher", "workspaces", "settings",
         "shelf", "clipboard", "downloads", "notifications", "capture", "recorder",
         "replay-save", "pip", "lyrics", "focus-toggle", "desktop-widgets-toggle",
-        "layout-undo", "space-previous"
+        "layout-undo", "space-previous", "quick-wheel", "spotlight-cursor"
     };
 
     private static readonly HashSet<string> AllowedMediaActions = new(StringComparer.OrdinalIgnoreCase)
@@ -410,6 +410,8 @@ public sealed class QuickWheelService : IIk4rusService
     public int HoveredWedgeIndex { get { lock (_gate) return _hoveredWedgeIndex; } }
     public bool IsInCenterCancelZone { get { lock (_gate) return _isInCenterCancelZone; } }
     public int SubmenuDepth { get { lock (_gate) return _submenuStack.Count; } }
+    public string? CurrentSubmenuTitle { get { lock (_gate) return _submenuStack.Count > 0 ? _submenuStack.Peek().Title : null; } }
+    public string ActiveProfileName { get { lock (_gate) return _activeSessionProfile?.Name ?? string.Empty; } }
     public ClampedWheelPosition SessionCenter { get { lock (_gate) return _sessionCenter; } }
 
     public event Action? ConfigChanged;
@@ -476,6 +478,7 @@ public sealed class QuickWheelService : IIk4rusService
 
     public QuickWheelProfile SaveProfile(QuickWheelProfile profile)
     {
+        QuickWheelProfile savedCopy;
         lock (_gate)
         {
             var clean = profile.DeepClone();
@@ -490,9 +493,10 @@ public sealed class QuickWheelService : IIk4rusService
             else throw new InvalidOperationException($"Maximum {MaxProfiles} Quick Wheel profiles reached.");
 
             SaveLocked();
-            ConfigChanged?.Invoke();
-            return clean.DeepClone();
+            savedCopy = clean.DeepClone();
         }
+        ConfigChanged?.Invoke();
+        return savedCopy;
     }
 
     public bool DeleteProfile(string profileId)
@@ -634,7 +638,9 @@ public sealed class QuickWheelService : IIk4rusService
         if (!explicitUserGesture)
             return new(QuickWheelInvokeOutcome.BlockedBySafety, null, SubmenuDepth, "ExplicitUserGestureRequired");
 
-        QuickWheelWedge? selected;
+        QuickWheelWedge? selected = null;
+        QuickWheelInvokeResult? earlyResult = null;
+        bool stateChanged = false;
         int currentDepth;
         lock (_gate)
         {
@@ -644,48 +650,61 @@ public sealed class QuickWheelService : IIk4rusService
             if (_isInCenterCancelZone || _hoveredWedgeIndex < 0)
             {
                 CloseSessionLocked();
-                SessionStateChanged?.Invoke();
-                return new(QuickWheelInvokeOutcome.CancelledInCenter, null, 0, "CancelledInCenter");
+                stateChanged = true;
+                earlyResult = new(QuickWheelInvokeOutcome.CancelledInCenter, null, 0, "CancelledInCenter");
             }
-
-            var wedges = _submenuStack.Count > 0
-                ? _submenuStack.Peek().Wedges
-                : _activeSessionProfile.Wedges;
-
-            if (_hoveredWedgeIndex >= wedges.Count)
+            else
             {
-                CloseSessionLocked();
-                SessionStateChanged?.Invoke();
-                return new(QuickWheelInvokeOutcome.NoAction, null, 0, "EmptyWedge");
-            }
+                var wedges = _submenuStack.Count > 0
+                    ? _submenuStack.Peek().Wedges
+                    : _activeSessionProfile.Wedges;
 
-            selected = wedges[_hoveredWedgeIndex].DeepClone();
-            currentDepth = _submenuStack.Count;
-
-            if (selected.ActionKind == QuickWheelActionKind.Submenu)
-            {
-                if (currentDepth >= MaxSubmenuDepth || selected.SubmenuWedges.Count == 0)
+                if (_hoveredWedgeIndex >= wedges.Count)
                 {
                     CloseSessionLocked();
-                    SessionStateChanged?.Invoke();
-                    return new(QuickWheelInvokeOutcome.BlockedBySafety, selected, currentDepth, "SubmenuDepthOrEmptyGuard");
+                    stateChanged = true;
+                    earlyResult = new(QuickWheelInvokeOutcome.NoAction, null, 0, "EmptyWedge");
                 }
+                else
+                {
+                    selected = wedges[_hoveredWedgeIndex].DeepClone();
+                    currentDepth = _submenuStack.Count;
 
-                var subWedges = selected.SubmenuWedges.Select(w => w.DeepClone()).ToList();
-                EnsureWedgeListSize(subWedges, QuickWheelGeometry.NormalizeWedgeCount(subWedges.Count));
-                _submenuStack.Push((selected.GetDisplayLabel(LocalizationService.Instance.IsTurkish), subWedges));
-                _hoveredWedgeIndex = -1;
-                _isInCenterCancelZone = true;
-                SessionStateChanged?.Invoke();
-                return new(QuickWheelInvokeOutcome.OpenedSubmenu, selected, _submenuStack.Count, "OpenedSubmenu");
+                    if (selected.ActionKind == QuickWheelActionKind.Submenu)
+                    {
+                        if (currentDepth >= MaxSubmenuDepth || selected.SubmenuWedges.Count == 0)
+                        {
+                            CloseSessionLocked();
+                            stateChanged = true;
+                            earlyResult = new(QuickWheelInvokeOutcome.BlockedBySafety, selected, currentDepth, "SubmenuDepthOrEmptyGuard");
+                        }
+                        else
+                        {
+                            var subWedges = selected.SubmenuWedges.Select(w => w.DeepClone()).ToList();
+                            EnsureWedgeListSize(subWedges, QuickWheelGeometry.NormalizeWedgeCount(subWedges.Count));
+                            _submenuStack.Push((selected.GetDisplayLabel(LocalizationService.Instance.IsTurkish), subWedges));
+                            _hoveredWedgeIndex = -1;
+                            _isInCenterCancelZone = true;
+                            stateChanged = true;
+                            earlyResult = new(QuickWheelInvokeOutcome.OpenedSubmenu, selected, _submenuStack.Count, "OpenedSubmenu");
+                        }
+                    }
+                    else
+                    {
+                        CloseSessionLocked();
+                        stateChanged = true;
+                    }
+                }
             }
-
-            CloseSessionLocked();
         }
 
-        SessionStateChanged?.Invoke();
+        if (stateChanged)
+            SessionStateChanged?.Invoke();
 
-        if (selected.ActionKind == QuickWheelActionKind.None)
+        if (earlyResult is not null)
+            return earlyResult;
+
+        if (selected is null || selected.ActionKind == QuickWheelActionKind.None)
             return new(QuickWheelInvokeOutcome.NoAction, selected, 0, "NoActionAssigned");
 
         var safety = QuickWheelActionSafetyValidator.Validate(selected);

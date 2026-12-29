@@ -1,6 +1,8 @@
 using IK4RUS.Desktop.Core.Audio;
 using IK4RUS.Desktop.Core.Capture;
+using IK4RUS.Desktop.Core.Corners;
 using IK4RUS.Desktop.Core.Downloads;
+using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.Focus;
 using IK4RUS.Desktop.Core.Gestures;
 using IK4RUS.Desktop.Core.Lyrics;
@@ -88,6 +90,8 @@ public sealed class Ik4rusServiceHub : IDisposable
     private WorkspaceMemoryService? _workspaceMemory;
     private MouseGestureService? _mouseGestures;
     private QuickWheelService? _quickWheel;
+    private SmartCornersService? _smartCorners;
+    private SpotlightCursorService? _spotlightCursor;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -178,6 +182,15 @@ public sealed class Ik4rusServiceHub : IDisposable
 
     public QuickWheelService QuickWheel => GetOrCreate(ref _quickWheel, () =>
         new QuickWheelService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableQuickWheel));
+
+    public SmartCornersService SmartCorners => GetOrCreate(ref _smartCorners, () =>
+        new SmartCornersService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableSmartCorners));
+
+    public SpotlightCursorService SpotlightCursor => GetOrCreate(ref _spotlightCursor, () =>
+        new SpotlightCursorService(_settingsStore.DataDirectory, enabled: _settingsStore.Current.EnableSpotlightCursor));
+
+    public bool HasCreatedPointerServices =>
+        _quickWheel is not null || _mouseGestures is not null || _smartCorners is not null || _spotlightCursor is not null;
 
     /// <summary>
     /// Safe non-allocating Audio Focus status accessor so Control Center queries never

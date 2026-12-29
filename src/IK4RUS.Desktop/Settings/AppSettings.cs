@@ -279,7 +279,7 @@ public sealed class AppSettings
     public string InstantReplayModifiers { get; set; } = "Alt+Shift";
     public string InstantReplayKey { get; set; } = "F10";
 
-    // V3.0-DEV.1 Modules (STRICTLY opt-in OFF by default; independent toggles; zero background resources when disabled)
+    // V3.0-DEV.1 / DEV.2 Modules (STRICTLY opt-in OFF by default; independent toggles; zero background resources when disabled)
     public bool EnableDesktopLayoutMemory { get; set; } = false;
     public bool EnableDesktopSpaces { get; set; } = false;
     public string ActiveDesktopSpaceId { get; set; } = "main";
@@ -290,6 +290,8 @@ public sealed class AppSettings
     public bool EnableQuickWheel { get; set; } = false;
     public int QuickWheelWedgeCount { get; set; } = 8; // 4 | 6 | 8 | 12
     public string QuickWheelActivationTrigger { get; set; } = "MiddleButtonHold";
+    public bool EnableSmartCorners { get; set; } = false;
+    public bool EnableSpotlightCursor { get; set; } = false;
 
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];

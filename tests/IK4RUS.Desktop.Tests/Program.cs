@@ -362,6 +362,13 @@ internal static class Program
         Run("V3.0.5a QuickWheelPolarSubmenusProfilesAndMultiMonitorDpi: 4/6/8/12 wedge math, center cancel, nested submenus + back, app profiles & negative/4K mixed-DPI clamping", V3Tests.TestV305aQuickWheelPolarSubmenusProfilesAndMultiMonitorDpi);
         Run("V3.0.5b QuickWheelSafetyVisualEditorSettingsAndRoutes: safe action/hotkey boundaries, 4/6/8/12 WPF dark/light render, Studio editor, Settings search & Command Space V3 routes", () => V3Tests.TestV305bQuickWheelSafetyVisualEditorSettingsAndRoutes(EnsureWpfApplicationResources));
 
+        // V3.0-DEV.2 Verification Suite (Shared Pointer Coordinator, Quick Wheel & Mouse Gestures E2E, Smart Corners, Spotlight Cursor; 100% synthetic/injected fixtures ONLY!)
+        Run("V3.0.6a SharedPointerCoordinatorHookLifecycleAndSuppression: opt-in OFF zero hook, 4 consumers share 1 hook, unrelated input untouched, fullscreen/Gaming/excluded suppress & instant unhook", V3Tests.TestV306aSharedPointerCoordinatorHookLifecycleAndSuppression);
+        Run("V3.0.6b QuickWheelAndMouseGesturesEndToEndTrajectoriesAndAdapters: hold/submenu/profile/center-cancel/gesture trajectories, VK parser & injected safe adapters (zero real OS calls)", V3Tests.TestV306bQuickWheelAndMouseGesturesEndToEndTrajectoriesAndAdapters);
+        Run("V3.0.7 SmartCornersMultiMonitorDwellSeamGuardCooldownAndSuppression: per-monitor overrides, shared-seam guard, dwell/hysteresis/cooldown, drag yield, coordinator dispatch & persistence", V3Tests.TestV307SmartCornersMultiMonitorDwellSeamGuardCooldownAndSuppression);
+        Run("V3.0.8 SpotlightCursorShakeAntiFalseTriggersAndClickThroughOverlay: 100%/150% DPI shake detect, 6 anti-false-trigger guards, timeout & click-through non-activating overlay render", () => V3Tests.TestV308SpotlightCursorShakeAntiFalseTriggersAndClickThroughOverlay(EnsureWpfApplicationResources));
+        Run("V3.0.9 Dev2SettingsStudioPersistenceLocalizationAndCommandSpace: OFF defaults, lazy hub, Studio CRUD/safety/icons/blur, TR/EN & > wheel/> corner/> spotlight routes", () => V3Tests.TestV309Dev2SettingsStudioPersistenceLocalizationAndCommandSpace(EnsureWpfApplicationResources));
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();
@@ -1417,7 +1424,7 @@ internal static class Program
     private static void TestStage1AssemblyVersionMetadata()
     {
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.1", $"Expected DisplayVersion 'V3.0-DEV.1', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.2", $"Expected DisplayVersion 'V3.0-DEV.2', got '{AppVersionInfo.DisplayVersion}'");
         Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
@@ -2192,7 +2199,7 @@ internal static class Program
     {
         EnsureWpfApplicationResources();
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.1", $"Expected V3.0-DEV.1, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.2", $"Expected V3.0-DEV.2, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10670,9 +10677,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V3.0-DEV.1 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.1", StringComparison.OrdinalIgnoreCase),
-                $"Expected V3.0-DEV.1 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.2 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.2", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.2 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

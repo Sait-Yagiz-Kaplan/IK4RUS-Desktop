@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Services;
 
 namespace IK4RUS.Desktop.Core.Gestures;
@@ -263,6 +264,34 @@ public sealed class MouseGestureService : IIk4rusService
         lock (_gate) return _bindings.ToList();
     }
 
+    public IReadOnlyList<string> GetExcludedProcesses()
+    {
+        lock (_gate) return [.. _excludedProcesses];
+    }
+
+    public static bool ValidateBindingSafety(MouseGestureBinding binding, out string? rejectionReason)
+    {
+        rejectionReason = null;
+        if (binding is null) { rejectionReason = "NullBinding"; return false; }
+        if (string.Equals(binding.ActionKind, "OpenQuickWheel", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var kind = ValidatedPointerActionExecutor.ParseGestureActionKind(binding.ActionKind);
+        if (kind == QuickWheelActionKind.None)
+        {
+            rejectionReason = $"UnsupportedGestureActionKind({binding.ActionKind})";
+            return false;
+        }
+
+        var check = QuickWheelActionSafetyValidator.Validate(new QuickWheelWedge
+        {
+            ActionKind = kind,
+            ActionTarget = binding.ActionTarget
+        });
+        rejectionReason = check.RejectionReason;
+        return check.IsAllowed;
+    }
+
     public MouseGestureBinding? FindConflictingBinding(string pattern, string? appProcessFilter = null, string? excludeId = null)
     {
         string norm = MouseGestureRecognizer.NormalizePattern(pattern);
@@ -283,6 +312,9 @@ public sealed class MouseGestureService : IIk4rusService
     {
         string norm = MouseGestureRecognizer.NormalizePattern(binding.Pattern);
         if (string.IsNullOrEmpty(norm)) return (false, null);
+
+        if (!ValidateBindingSafety(binding, out _))
+            return (false, "SafetyRejected");
 
         var conflict = FindConflictingBinding(norm, binding.AppProcessFilter, binding.Id);
         if (conflict is not null)
@@ -423,8 +455,15 @@ public sealed class MouseGestureService : IIk4rusService
         }
     }
 
-    public void Start() => Configure(true);
-    public void Stop() => Configure(false);
+    public void Start()
+    {
+        if (!_isEnabled) Configure(true);
+    }
+
+    public void Stop()
+    {
+        if (_isEnabled) Configure(false);
+    }
     public void Pause() => _state = ServiceLifecycleState.Paused;
     public void Resume() => _state = _isEnabled ? ServiceLifecycleState.Running : ServiceLifecycleState.Stopped;
 

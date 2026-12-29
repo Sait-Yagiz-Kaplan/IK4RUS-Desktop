@@ -10,8 +10,8 @@ namespace IK4RUS.Desktop.Shell.QuickWheel;
 
 /// <summary>
 /// Reusable WPF radial Quick Wheel canvas control supporting 4, 6, 8, and 12 wedges,
-/// hover selection, center cancel zone, submenu back badge, theme-aware DynamicResource brushes,
-/// and interactive click/hover preview (used both in Settings Visual Editor & Preview and overlay host).
+/// hover selection, center cancel zone, submenu back badge, icon + label rendering,
+/// per-wedge accent overrides, smoked frosted surface toggle, and theme-aware DynamicResource brushes.
 /// </summary>
 public sealed class QuickWheelCanvasControl : Grid
 {
@@ -23,7 +23,11 @@ public sealed class QuickWheelCanvasControl : Grid
     private int _hoveredIndex = -1;
     private bool _isSubmenu;
     private string _centerTitle = string.Empty;
+    private string? _submenuTitle;
     private string? _accentHexOverride;
+    private bool _showIcons = true;
+    private bool _showLabels = true;
+    private bool _enableFrostedSurface = true;
 
     public event Action<int>? WedgeClicked;
     public event Action<int>? WedgeHovered;
@@ -31,6 +35,8 @@ public sealed class QuickWheelCanvasControl : Grid
 
     public int RenderedWedgeCount => _wedgeCount;
     public int HoveredIndex => _hoveredIndex;
+    public bool ShowsIcons => _showIcons;
+    public bool ShowsLabels => _showLabels;
 
     public QuickWheelCanvasControl()
     {
@@ -49,7 +55,11 @@ public sealed class QuickWheelCanvasControl : Grid
         int hoveredIndex = -1,
         bool isSubmenu = false,
         double opacity = 0.94,
-        string? accentHexOverride = null)
+        string? accentHexOverride = null,
+        bool showIcons = true,
+        bool showLabels = true,
+        bool enableBlur = true,
+        string? submenuTitle = null)
     {
         _wedgeCount = QuickWheelGeometry.NormalizeWedgeCount(wedgeCount);
         _wedges = wedges.Take(_wedgeCount).ToList();
@@ -58,6 +68,10 @@ public sealed class QuickWheelCanvasControl : Grid
         _hoveredIndex = hoveredIndex;
         _isSubmenu = isSubmenu;
         _accentHexOverride = accentHexOverride;
+        _showIcons = showIcons;
+        _showLabels = showLabels;
+        _enableFrostedSurface = enableBlur;
+        _submenuTitle = submenuTitle;
         Opacity = Math.Clamp(opacity, 0.65, 1.0);
 
         double size = (_outerRadiusDip + 16.0) * 2.0;
@@ -86,23 +100,28 @@ public sealed class QuickWheelCanvasControl : Grid
         double sectorDeg = 360.0 / _wedgeCount;
         double gapDeg = _wedgeCount >= 12 ? 1.4 : 2.2;
 
-        Brush surfaceBrush = ResolveBrush("ElevatedBrush", Color.FromArgb(232, 24, 28, 34));
+        Brush baseSurface = ResolveBrush("ElevatedBrush", Color.FromArgb(236, 24, 28, 34));
+        Brush surfaceBrush = _enableFrostedSurface && baseSurface is SolidColorBrush scb
+            ? new SolidColorBrush(Color.FromArgb((byte)Math.Min(232, Math.Max(188, (int)scb.Color.A)), scb.Color.R, scb.Color.G, scb.Color.B))
+            : baseSurface;
         Brush borderBrush = ResolveBrush("HairlineSubtleBrush", Color.FromArgb(140, 255, 255, 255));
-        Brush accentBrush = ResolveAccentBrush(_accentHexOverride);
-        Brush accentWash = ResolveBrush("AccentWashBrush", Color.FromArgb(90, 181, 245, 162));
+        Brush defaultAccentBrush = ResolveAccentBrush(_accentHexOverride);
+        Brush defaultAccentWash = ResolveBrush("AccentWashBrush", Color.FromArgb(90, 181, 245, 162));
         Brush textBrush = ResolveBrush("TextBrush", Colors.White);
         Brush mutedBrush = ResolveBrush("MutedTextBrush", Color.FromRgb(176, 184, 196));
 
-        // Subtle outer halo
+        // Subtle outer halo / frosted shadow ring
         var halo = new Ellipse
         {
-            Width = (_outerRadiusDip + 6) * 2,
-            Height = (_outerRadiusDip + 6) * 2,
-            Fill = new SolidColorBrush(Color.FromArgb(32, 0, 0, 0)),
+            Width = (_outerRadiusDip + 7) * 2,
+            Height = (_outerRadiusDip + 7) * 2,
+            Fill = new SolidColorBrush(_enableFrostedSurface ? Color.FromArgb(44, 0, 0, 0) : Color.FromArgb(24, 0, 0, 0)),
+            Stroke = _enableFrostedSurface ? borderBrush : null,
+            StrokeThickness = _enableFrostedSurface ? 0.6 : 0,
             IsHitTestVisible = false
         };
-        Canvas.SetLeft(halo, cx - _outerRadiusDip - 6);
-        Canvas.SetTop(halo, cy - _outerRadiusDip - 6);
+        Canvas.SetLeft(halo, cx - _outerRadiusDip - 7);
+        Canvas.SetTop(halo, cy - _outerRadiusDip - 7);
         _canvas.Children.Add(halo);
 
         for (int i = 0; i < _wedgeCount; i++)
@@ -115,42 +134,82 @@ public sealed class QuickWheelCanvasControl : Grid
             var wedge = i < _wedges.Count ? _wedges[i] : null;
             bool hasAction = wedge is not null && wedge.ActionKind != QuickWheelActionKind.None;
 
+            Brush wedgeAccent = !string.IsNullOrWhiteSpace(wedge?.AccentHexOverride)
+                ? ResolveAccentBrush(wedge.AccentHexOverride)
+                : defaultAccentBrush;
+            Brush wedgeWash = isHovered
+                ? (!string.IsNullOrWhiteSpace(wedge?.AccentHexOverride)
+                    ? MakeWashFromBrush(wedgeAccent, defaultAccentWash)
+                    : defaultAccentWash)
+                : surfaceBrush;
+
             var geom = BuildAnnularSectorGeometry(cx, cy, _innerRadiusDip + 4, _outerRadiusDip, startDeg, endDeg);
             var path = new Path
             {
                 Data = geom,
-                Fill = isHovered ? accentWash : surfaceBrush,
-                Stroke = isHovered ? accentBrush : borderBrush,
-                StrokeThickness = isHovered ? 1.8 : 1.0,
+                Fill = wedgeWash,
+                Stroke = isHovered ? wedgeAccent : borderBrush,
+                StrokeThickness = isHovered ? 1.9 : 1.0,
                 IsHitTestVisible = false
             };
             _canvas.Children.Add(path);
 
-            // Label positioned at mid-radius along wedge center angle
             double midR = (_innerRadiusDip + 4 + _outerRadiusDip) * 0.52;
-            var labelPt = PolarToCartesian(cx, cy, midR, centerDeg);
+            var centerPt = PolarToCartesian(cx, cy, midR, centerDeg);
 
-            string rawLabel = wedge is not null
-                ? wedge.GetDisplayLabel(tr)
-                : (tr ? $"Boş {i + 1}" : $"Empty {i + 1}");
-            if (rawLabel.Length > (_wedgeCount >= 12 ? 9 : 13))
-                rawLabel = rawLabel[..(_wedgeCount >= 12 ? 8 : 12)].TrimEnd() + "…";
-
-            var tb = new TextBlock
+            var stack = new StackPanel
             {
-                Text = rawLabel,
-                FontSize = _wedgeCount >= 12 ? 9.5 : 10.5,
-                FontWeight = isHovered ? FontWeights.SemiBold : FontWeights.Medium,
-                Foreground = hasAction ? textBrush : mutedBrush,
-                TextAlignment = TextAlignment.Center,
-                MaxWidth = _wedgeCount >= 12 ? 56 : 74,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             };
-            tb.Measure(new Size(80, 30));
-            Canvas.SetLeft(tb, labelPt.X - tb.DesiredSize.Width * 0.5);
-            Canvas.SetTop(tb, labelPt.Y - tb.DesiredSize.Height * 0.5);
-            _canvas.Children.Add(tb);
+
+            if (_showIcons)
+            {
+                string glyph = ResolveWedgeGlyph(wedge);
+                var iconTb = new TextBlock
+                {
+                    Text = glyph,
+                    FontSize = _wedgeCount >= 12 ? 11.5 : 13.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = isHovered ? wedgeAccent : (hasAction ? textBrush : mutedBrush),
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, _showLabels ? 1 : 0),
+                    IsHitTestVisible = false
+                };
+                stack.Children.Add(iconTb);
+            }
+
+            if (_showLabels)
+            {
+                string rawLabel = wedge is not null
+                    ? wedge.GetDisplayLabel(tr)
+                    : (tr ? $"Boş {i + 1}" : $"Empty {i + 1}");
+                int maxLen = _wedgeCount >= 12 ? 8 : 13;
+                if (rawLabel.Length > maxLen)
+                    rawLabel = rawLabel[..(maxLen - 1)].TrimEnd() + "…";
+
+                var tb = new TextBlock
+                {
+                    Text = rawLabel,
+                    FontSize = _wedgeCount >= 12 ? 9.0 : 10.2,
+                    FontWeight = isHovered ? FontWeights.SemiBold : FontWeights.Medium,
+                    Foreground = hasAction ? textBrush : mutedBrush,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    MaxWidth = _wedgeCount >= 12 ? 54 : 74,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    IsHitTestVisible = false
+                };
+                stack.Children.Add(tb);
+            }
+
+            stack.Measure(new Size(84, 44));
+            Canvas.SetLeft(stack, centerPt.X - stack.DesiredSize.Width * 0.5);
+            Canvas.SetTop(stack, centerPt.Y - stack.DesiredSize.Height * 0.5);
+            _canvas.Children.Add(stack);
         }
 
         // Center cancel / back hub
@@ -160,8 +219,8 @@ public sealed class QuickWheelCanvasControl : Grid
             Width = _innerRadiusDip * 2,
             Height = _innerRadiusDip * 2,
             Fill = surfaceBrush,
-            Stroke = centerActive ? accentBrush : borderBrush,
-            StrokeThickness = centerActive ? 1.6 : 1.0,
+            Stroke = centerActive ? defaultAccentBrush : borderBrush,
+            StrokeThickness = centerActive ? 1.7 : 1.0,
             IsHitTestVisible = false
         };
         Canvas.SetLeft(hub, cx - _innerRadiusDip);
@@ -169,7 +228,11 @@ public sealed class QuickWheelCanvasControl : Grid
         _canvas.Children.Add(hub);
 
         _centerTitle = _isSubmenu
-            ? (tr ? "← Geri" : "← Back")
+            ? (centerActive
+                ? (tr ? "← Geri" : "← Back")
+                : (_hoveredIndex >= 0 && _hoveredIndex < _wedges.Count
+                    ? _wedges[_hoveredIndex].GetDisplayLabel(tr)
+                    : (_submenuTitle ?? (tr ? "← Geri" : "← Back"))))
             : (_hoveredIndex >= 0 && _hoveredIndex < _wedges.Count
                 ? _wedges[_hoveredIndex].GetDisplayLabel(tr)
                 : (tr ? "İptal" : "Cancel"));
@@ -180,7 +243,7 @@ public sealed class QuickWheelCanvasControl : Grid
             Text = _centerTitle,
             FontSize = 10,
             FontWeight = FontWeights.SemiBold,
-            Foreground = centerActive ? mutedBrush : accentBrush,
+            Foreground = centerActive ? mutedBrush : defaultAccentBrush,
             TextAlignment = TextAlignment.Center,
             IsHitTestVisible = false
         };
@@ -188,6 +251,43 @@ public sealed class QuickWheelCanvasControl : Grid
         Canvas.SetLeft(centerText, cx - centerText.DesiredSize.Width * 0.5);
         Canvas.SetTop(centerText, cy - centerText.DesiredSize.Height * 0.5);
         _canvas.Children.Add(centerText);
+    }
+
+    public static string ResolveWedgeGlyph(QuickWheelWedge? wedge)
+    {
+        if (wedge is null || wedge.ActionKind == QuickWheelActionKind.None) return "·";
+        if (wedge.ActionKind == QuickWheelActionKind.Submenu) return "▸";
+
+        return (wedge.IconKey ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "iconsearch" => "⌕",
+            "iconwindows" => "⊞",
+            "iconmusic" => "♪",
+            "iconnext" => "⏭",
+            "iconprev" => "⏮",
+            "iconvolume" => "♫",
+            "iconcamera" => "◎",
+            "iconsliders" => "≡",
+            "iconfolder" => "▤",
+            "iconworkspace" => "◈",
+            "icontimer" => "◷",
+            "iconcheck" => "✓",
+            "iconundo" => "↶",
+            "iconlink" => "↗",
+            "iconkeyboard" => "⌘",
+            "iconapp" => "◇",
+            _ => wedge.ActionKind switch
+            {
+                QuickWheelActionKind.OpenUrl => "↗",
+                QuickWheelActionKind.OpenFolder => "▤",
+                QuickWheelActionKind.LaunchApp => "◇",
+                QuickWheelActionKind.SafeHotkey => "⌘",
+                QuickWheelActionKind.MediaControl => "♪",
+                QuickWheelActionKind.SwitchDesktopSpace => "◈",
+                QuickWheelActionKind.RestoreLayoutSlot => "⊞",
+                _ => "✦"
+            }
+        };
     }
 
     private void OnCanvasMouseMove(object sender, MouseEventArgs e)
@@ -254,5 +354,12 @@ public sealed class QuickWheelCanvasControl : Grid
             catch { }
         }
         return ResolveBrush("AccentBrush", Color.FromRgb(181, 245, 162));
+    }
+
+    private static Brush MakeWashFromBrush(Brush accent, Brush fallback)
+    {
+        if (accent is SolidColorBrush scb)
+            return new SolidColorBrush(Color.FromArgb(88, scb.Color.R, scb.Color.G, scb.Color.B));
+        return fallback;
     }
 }

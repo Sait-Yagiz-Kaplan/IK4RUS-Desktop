@@ -352,7 +352,10 @@ public partial class SettingsWindow : Window
 
             _quickWheelStudioView = new QuickWheelStudioView(
                 _serviceHub.QuickWheel,
-                _serviceHub.MouseGestures);
+                _serviceHub.MouseGestures,
+                _serviceHub.SmartCorners,
+                _serviceHub.SpotlightCursor,
+                _monitorService);
             _quickWheelStudioView.ConfigUpdated += SyncV3SuiteToSettings;
             _quickWheelStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             QuickWheelStudioHost.Content = _quickWheelStudioView;
@@ -379,7 +382,7 @@ public partial class SettingsWindow : Window
             new("quick_preview", NavQuickPreview, "quick preview hizli onizleme explorer space pdf png mp4 klasor"),
             new("workspaces", NavWorkspaces, "workspaces calisma alani developer gaming study custom duzen coklu monitor alt+shift+w switcher dock pip dwm thumbnail layout hafiza spaces alan desktop space workspace memory"),
             new("monitors", NavMonitors, "monitorler monitors ekran dpi yerlesim dell viewsonic samsung"),
-            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket"),
+            new("shortcuts", NavShortcuts, "kisayollar shortcuts hotkey cakisma conflict alt ctrl shift quick wheel cark radyal mouse gesture fare hareket smart corners akilli koseler spotlight imlec shake salla"),
             new("privacy", NavPrivacy, "gizlilik privacy yerel local dpapi telemetri guvenlik"),
             new("performance", NavPerformance, "performans performance ram cpu bellek heap gdi handle cache onbellek ryzen rx6600"),
             new("advanced", NavAdvanced, "gelismis advanced ayar dosyasi json dwm tanilama tek ornek single instance"),
@@ -574,8 +577,8 @@ public partial class SettingsWindow : Window
             ? "V3.0 · Masaüstü Düzen Hafızası, Alanlar ve Çalışma Alanı Hafızası"
             : "V3.0 · Desktop Layout Memory, Desktop Spaces & Workspace Memory";
         LblV3QuickWheelHeader.Text = tr
-            ? "V3.0 · Quick Wheel Görsel Düzenleyici & Paylaşımlı Fare Hareketleri"
-            : "V3.0 · Quick Wheel Visual Editor & Shared Mouse Gestures";
+            ? "V3.0 · Quick Wheel, Fare Hareketleri, Akıllı Köşeler ve Spotlight İmleç Stüdyosu"
+            : "V3.0 · Quick Wheel, Mouse Gestures, Smart Corners & Spotlight Cursor Studio";
 
         RefreshPlacementOptions();
         RefreshV02Options();
@@ -1932,7 +1935,10 @@ public partial class SettingsWindow : Window
             s.WorkspaceMemoryAutoPromptStartup = _serviceHub.WorkspaceMemory.AutoPromptOnStartup;
             s.EnableMouseGestures = _serviceHub.MouseGestures.IsEnabled;
             s.EnableQuickWheel = _serviceHub.QuickWheel.IsEnabled;
+            s.QuickWheelWedgeCount = _serviceHub.QuickWheel.ResolveProfileForApp(null).WedgeCount;
             s.QuickWheelActivationTrigger = _serviceHub.QuickWheel.GetConfig().ActivationTrigger.ToString();
+            s.EnableSmartCorners = _serviceHub.SmartCorners.IsEnabled;
+            s.EnableSpotlightCursor = _serviceHub.SpotlightCursor.IsEnabled;
         });
         SettingsApplied?.Invoke();
     }

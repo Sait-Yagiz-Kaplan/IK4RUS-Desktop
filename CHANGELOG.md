@@ -1,5 +1,15 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.2 (Development Preview — Unreleased)
+- **Shared Pointer Coordinator (`SharedPointerCoordinator` + `Win32MouseHookSource`):** Added a single opt-in, mouse-only (`WH_MOUSE_LL`) pointer coordinator shared across Quick Wheel (#16), Mouse Gestures (#8), Smart Corners (#3), and Spotlight Cursor (#9). Guarantees zero keylogging, zero hook/timer when disabled, fullscreen/Gaming/excluded process suppression, and non-interference with normal clicks, drags, and scrolling.
+- **Quick Wheel (#16) & Mouse Gestures (#8) End-to-End Integration & Hardening:**
+  - Added `ValidatedPointerActionExecutor` and injectable machine side-effect adapters (`IAppLaunchAdapter`, `IUrlOpenAdapter`, `ISafeHotkeySender`, `IMediaActionAdapter`, `IIk4rusCommandAdapter`) enforcing `QuickWheelActionSafetyValidator` at every execution boundary.
+  - Fixed lock-held event callbacks in `QuickWheelService`, added physical-pixel mixed-DPI positioning and generation-guarded interruptible scale+opacity animations in `QuickWheelOverlayWindow`, implemented icon/label/blur/per-wedge accent rendering in `QuickWheelCanvasControl`, added safety validation to `MouseGestureService`, and fixed submenu back-click button-up consumption in `SharedPointerCoordinator`.
+  - Upgraded `QuickWheelStudioView` in Settings with app-profile CRUD, icon/label/blur/accent/hold/animation controls, interactive Mouse Gesture capture pad & binding editor, and wired full App lifecycle + cleanup on disable/exit.
+- **Smart Corners (Feature #3):** Added `SmartCornersService` & `SmartCornerGeometry` with per-monitor corner assignments (+ global fallback), dwell timing, cooldown/debounce, re-entry hysteresis arming, multi-monitor shared-seam guard, button-held drag yield, fullscreen/Gaming suppression, Settings UI, Command Space routes, TR/EN localization, and strict opt-in OFF default.
+- **Spotlight Cursor (Feature #9):** Added `SpotlightCursorService`, DPI-normalized `CursorShakeDetector` (with anti-false-trigger guards against pans, jitter, slow movement, circles, and drags), and non-activating click-through `SpotlightCursorOverlayWindow` (`Ring`/`Halo`/`SpotlightDim` styles), plus Settings UI, Command Space routes, TR/EN localization, and strict opt-in OFF default.
+- **Verification:** Expanded automated suite to `173 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED` (+ Pure Headless Non-UI `10 PASS, 0 FAIL`), with `0 Warnings, 0 Errors`.
+
 ## V3.0-DEV.1 (Development Preview — Unreleased)
 - **Baseline:** Derived cleanly from `main` (`V2.0-DEV.6`, 160 baseline PASS checks preserved).
 - **Desktop Layout Memory (Feature #1):** Integrated and overhauled from `origin/dev/v3-session-layouts` (`ea1bb80`) into lazy/shared `DesktopLayoutMemoryService` with 3 quick slots + named persisted layouts, monitor fallback, mixed-DPI & negative-origin work-area clamping, Normal + Maximized + `rcNormalPosition` restorable geometry, bounded Undo stack with partial-failure retention, strict reused-handle rejection, 1-to-1 multiple-same-app window matching, injectable `IWindowLayoutBackend`, and opt-in `EnableDesktopLayoutMemory` toggle.

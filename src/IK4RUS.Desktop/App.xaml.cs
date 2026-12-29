@@ -6,9 +6,12 @@ using IK4RUS.Desktop.Core;
 using IK4RUS.Desktop.Core.Audio;
 using IK4RUS.Desktop.Core.Capture;
 using IK4RUS.Desktop.Core.Clipboard;
+using IK4RUS.Desktop.Core.Corners;
+using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.AppDock;
 using IK4RUS.Desktop.Core.Focus;
 using IK4RUS.Desktop.Core.Hotkeys;
+using IK4RUS.Desktop.Core.Input;
 using IK4RUS.Desktop.Core.Lifecycle;
 using IK4RUS.Desktop.Core.Media;
 using IK4RUS.Desktop.Core.Monitors;
@@ -16,10 +19,12 @@ using IK4RUS.Desktop.Core.Notifications;
 using IK4RUS.Desktop.Core.Onboarding;
 using IK4RUS.Desktop.Core.Pip;
 using IK4RUS.Desktop.Core.QuickPreview;
+using IK4RUS.Desktop.Core.QuickWheel;
 using IK4RUS.Desktop.Core.Recorder;
 using IK4RUS.Desktop.Core.Services;
 using IK4RUS.Desktop.Core.Shelf;
 using IK4RUS.Desktop.Core.SystemInfo;
+using IK4RUS.Desktop.Core.Win32;
 using IK4RUS.Desktop.Core.Windows;
 using IK4RUS.Desktop.Core.WindowsIntegration;
 using IK4RUS.Desktop.Core.Workspaces;
@@ -33,6 +38,7 @@ using IK4RUS.Desktop.Shell.Capture;
 using IK4RUS.Desktop.Shell.Clipboard;
 using IK4RUS.Desktop.Shell.CommandSpace;
 using IK4RUS.Desktop.Shell.ControlCenter;
+using IK4RUS.Desktop.Shell.Spotlight;
 using IK4RUS.Desktop.Shell.DesktopCanvas;
 using IK4RUS.Desktop.Shell.Diagnostics;
 using IK4RUS.Desktop.Shell.AppDock;
@@ -43,6 +49,7 @@ using IK4RUS.Desktop.Shell.Notifications;
 using IK4RUS.Desktop.Shell.Onboarding;
 using IK4RUS.Desktop.Shell.Pip;
 using IK4RUS.Desktop.Shell.QuickPreview;
+using IK4RUS.Desktop.Shell.QuickWheel;
 using IK4RUS.Desktop.Shell.Recorder;
 using IK4RUS.Desktop.Shell.SettingsUi;
 using IK4RUS.Desktop.Shell.Shelf;
@@ -102,6 +109,11 @@ public partial class App : System.Windows.Application
     private WallpaperHostManager? _wallpaperHostManager;
     private WindowsIntegrationCoordinator? _windowsIntegration;
     private SingleInstanceGuard? _singleInstanceGuard;
+
+    // V3.0-DEV.2 Shared opt-in pointer suite (ZERO hooks or overlays created while all 4 modules are OFF)
+    private SharedPointerCoordinator? _pointerCoordinator;
+    private QuickWheelOverlayWindow? _quickWheelOverlayWindow;
+    private SpotlightCursorOverlayWindow? _spotlightCursorOverlayWindow;
 
     // Idle heavy-probe release timer (releases native ADL2/PDH handles after 60s of System Monitor inactivity)
     private DispatcherTimer? _sysMonIdleReleaseTimer;
@@ -1702,6 +1714,9 @@ public partial class App : System.Windows.Application
             {
                 _ = recSvc.StopInstantReplayAsync();
             }
+
+            // V3.0-DEV.2 Shared Pointer Suite (Quick Wheel #16, Mouse Gestures #8, Smart Corners #3, Spotlight Cursor #9)
+            ConfigureV3PointerSuite(s);
         }
         _workspacesWindow?.ApplyPanelOpacity(s.PanelOpacity);
         if (!s.EnableWorkspacesModule && _workspacesWindow is { IsWorkspacesOpen: true })
@@ -1879,6 +1894,37 @@ public partial class App : System.Windows.Application
         {
             OpenSettings("shortcuts");
             return (true, string.Empty);
+        }
+
+        if (path == "quick-wheel/open" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_settingsStore.Current.EnableQuickWheel)
+            {
+                OpenSettings("shortcuts");
+                return (true, loc.IsTurkish ? "Quick Wheel kapalı — ayarlar açıldı" : "Quick Wheel disabled — opened settings");
+            }
+            ConfigureV3PointerSuite(_settingsStore.Current);
+            NativeMethods.GetCursorPos(out var pt);
+            bool opened = _pointerCoordinator?.OpenQuickWheelExplicit(pt.X, pt.Y, Environment.TickCount64) == true;
+            return (opened, opened ? string.Empty : (loc.IsTurkish ? "Quick Wheel şu an bastırıldı" : "Quick Wheel suppressed"));
+        }
+
+        if (path == "spotlight/trigger" && _serviceHub is not null && _settingsStore is not null)
+        {
+            if (!_settingsStore.Current.EnableSpotlightCursor)
+            {
+                OpenSettings("shortcuts");
+                return (true, loc.IsTurkish ? "Spotlight İmleç kapalı — ayarlar açıldı" : "Spotlight Cursor disabled — opened settings");
+            }
+            ConfigureV3PointerSuite(_settingsStore.Current);
+            NativeMethods.GetCursorPos(out var pt);
+            var mon = _monitorService?.GetCursorMonitor() ?? _monitorService?.GetPrimaryMonitor();
+            if (mon is not null)
+            {
+                bool okSpot = _serviceHub.SpotlightCursor.TriggerExplicitSpotlight(pt.X, pt.Y, mon, Environment.TickCount64);
+                return (okSpot, string.Empty);
+            }
+            return (false, "Monitor unavailable");
         }
 
         if (path == "layout/undo" && _serviceHub is not null)
@@ -2358,8 +2404,215 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void ConfigureV3PointerSuite(AppSettings s)
+    {
+        if (_serviceHub is null || _monitorService is null || _focusGuard is null) return;
+
+        bool anyPointerFeature = s.EnableQuickWheel || s.EnableMouseGestures || s.EnableSmartCorners || s.EnableSpotlightCursor;
+
+        if (!anyPointerFeature)
+        {
+            if (_serviceHub.HasCreatedPointerServices)
+            {
+                _serviceHub.QuickWheel.SetEnabled(false);
+                _serviceHub.MouseGestures.Configure(false);
+                _serviceHub.SmartCorners.SetEnabled(false);
+                _serviceHub.SpotlightCursor.SetEnabled(false);
+            }
+            _pointerCoordinator?.Stop();
+            _quickWheelOverlayWindow?.HideOverlay(immediate: true);
+            _spotlightCursorOverlayWindow?.HideOverlay(immediate: true);
+            return;
+        }
+
+        _serviceHub.QuickWheel.SetEnabled(s.EnableQuickWheel);
+        _serviceHub.MouseGestures.Configure(s.EnableMouseGestures);
+        _serviceHub.SmartCorners.SetEnabled(s.EnableSmartCorners);
+        _serviceHub.SpotlightCursor.SetEnabled(s.EnableSpotlightCursor);
+
+        if (s.EnableQuickWheel)
+        {
+            _quickWheelOverlayWindow ??= new QuickWheelOverlayWindow(_serviceHub.QuickWheel);
+            _quickWheelOverlayWindow.Configure(s.ReduceMotion);
+        }
+        else
+        {
+            _quickWheelOverlayWindow?.HideOverlay(immediate: true);
+        }
+
+        if (s.EnableSpotlightCursor)
+        {
+            _spotlightCursorOverlayWindow ??= new SpotlightCursorOverlayWindow(_serviceHub.SpotlightCursor);
+            _spotlightCursorOverlayWindow.Configure(s.ReduceMotion);
+        }
+        else
+        {
+            _spotlightCursorOverlayWindow?.HideOverlay(immediate: true);
+        }
+
+        if (_pointerCoordinator is null)
+        {
+            var env = new Win32PointerEnvironmentProvider(
+                _monitorService,
+                _focusGuard,
+                () => string.Equals(_serviceHub.Profiles.ActiveProfile.Id, "gaming", StringComparison.OrdinalIgnoreCase));
+            var bridge = new AppPointerActionBridge(this);
+            var safeAppUrl = new Win32SafeAppAndUrlAdapter();
+            var executor = new ValidatedPointerActionExecutor(
+                ik4rusAdapter: bridge,
+                mediaAdapter: bridge,
+                appLauncher: safeAppUrl,
+                urlOpener: safeAppUrl,
+                hotkeySender: new Win32SafeHotkeySender());
+
+            _pointerCoordinator = new SharedPointerCoordinator(
+                new Win32MouseHookSource(),
+                env,
+                _serviceHub.QuickWheel,
+                _serviceHub.MouseGestures,
+                _serviceHub.SmartCorners,
+                _serviceHub.SpotlightCursor,
+                executor,
+                Dispatcher);
+
+            _pointerCoordinator.QuickWheelSessionOpened += mon =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_serviceHub?.QuickWheel.IsEnabled == true)
+                    {
+                        _quickWheelOverlayWindow ??= new QuickWheelOverlayWindow(_serviceHub.QuickWheel);
+                        _quickWheelOverlayWindow.Configure(_settingsStore?.Current.ReduceMotion ?? false);
+                        _quickWheelOverlayWindow.ShowForActiveSession(mon);
+                    }
+                });
+            };
+
+            _pointerCoordinator.QuickWheelActionInvoked += res =>
+            {
+                if (res.Outcome is QuickWheelInvokeOutcome.BlockedBySafety or QuickWheelInvokeOutcome.ExecutionFailed)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                        _dynamicCoreWindow?.ShowOperationNotification($"Quick Wheel · {res.Reason}", CoreNotificationKind.General, CoreNotificationPriority.Normal));
+                }
+            };
+        }
+
+        _pointerCoordinator.RefreshHookState();
+    }
+
+    private sealed class AppPointerActionBridge(App app) : IIk4rusCommandAdapter, IMediaActionAdapter
+    {
+        public bool ExecuteIk4rusAction(string actionId, out string? error)
+        {
+            error = null;
+            string id = (actionId ?? string.Empty).Trim().ToLowerInvariant();
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                switch (id)
+                {
+                    case "command-space": app.ToggleCommandSpace(); break;
+                    case "control-center": app.ToggleControlCenter(); break;
+                    case "app-switcher": app.ToggleAppSwitcher(); break;
+                    case "workspaces": app.ToggleWorkspaces(); break;
+                    case "settings": app.OpenSettings(); break;
+                    case "shelf": app.ToggleShelf(); break;
+                    case "clipboard": app.ToggleClipboard(); break;
+                    case "downloads": app.ToggleDownloadsWindow(); break;
+                    case "notifications": app.ToggleNotificationHub(); break;
+                    case "capture": app.OpenCaptureStudio(); break;
+                    case "recorder": app.OpenRecorderStudio(); break;
+                    case "replay-save": app.RouteInternalCommand("ik4rus://replay/save"); break;
+                    case "pip": app.RouteInternalCommand("ik4rus://pip/foreground"); break;
+                    case "lyrics": app.ToggleLyricsOverlay(); break;
+                    case "focus-toggle": app._serviceHub?.FocusOrchestrator.StartWorkSession(new FocusStartOptions(WorkMinutes: 25)); break;
+                    case "desktop-widgets-toggle": app.ToggleDesktopCanvasEditMode(); break;
+                    case "layout-undo": app.RouteInternalCommand("ik4rus://layout/undo"); break;
+                    case "space-previous": app.RouteInternalCommand("ik4rus://space/previous"); break;
+                    case "quick-wheel": app.RouteInternalCommand("ik4rus://quick-wheel/open"); break;
+                    case "spotlight-cursor": app.RouteInternalCommand("ik4rus://spotlight/trigger"); break;
+                }
+            });
+            return true;
+        }
+
+        public bool SwitchDesktopSpace(string spaceId, out string? error)
+        {
+            error = null;
+            if (app._serviceHub is null || app._settingsStore is null)
+            {
+                error = "HubUnavailable";
+                return false;
+            }
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                var res = app._serviceHub.DesktopSpaces.SwitchToSpace(
+                    spaceId,
+                    restoreWindowLayout: app._serviceHub.DesktopLayoutMemory.IsEnabled,
+                    applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
+                    applyWidgetLayout: layoutId => app._serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                    applyWindowLayout: layoutId => app._serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                if (res.Success)
+                {
+                    app._settingsStore.Update(st => st.ActiveDesktopSpaceId = res.ActiveSpaceId);
+                    app._dynamicCoreWindow?.ShowOperationNotification($"Space · {app._serviceHub.DesktopSpaces.GetActiveSpace().Name}");
+                }
+            });
+            return true;
+        }
+
+        public bool RestoreLayoutSlot(string slotTarget, out string? error)
+        {
+            error = null;
+            if (app._serviceHub is null || !app._serviceHub.DesktopLayoutMemory.IsEnabled)
+            {
+                error = "DesktopLayoutMemoryDisabled";
+                return false;
+            }
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                if (int.TryParse(slotTarget, out int slot) && slot is >= 1 and <= 3)
+                    app._serviceHub.DesktopLayoutMemory.RestoreQuickSlot(slot);
+                else
+                    app._serviceHub.DesktopLayoutMemory.RestoreNamedLayout(slotTarget);
+            });
+            return true;
+        }
+
+        public bool ExecuteMediaCommand(string mediaCommand, out string? error)
+        {
+            error = null;
+            string cmd = (mediaCommand ?? string.Empty).Trim().ToLowerInvariant();
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                switch (cmd)
+                {
+                    case "play-pause": _ = app._serviceHub?.Media.TogglePlayPauseAsync(); break;
+                    case "next": _ = app._serviceHub?.Media.NextTrackAsync(); break;
+                    case "previous": _ = app._serviceHub?.Media.PreviousTrackAsync(); break;
+                    case "mute": app.RouteInternalCommand("ik4rus://audio/mute"); break;
+                    case "volume-up":
+                        if (app._audioControlService is not null)
+                            app.RouteInternalCommand($"ik4rus://audio/volume/{Math.Min(100, app._audioControlService.MasterVolumePercent + 5)}");
+                        break;
+                    case "volume-down":
+                        if (app._audioControlService is not null)
+                            app.RouteInternalCommand($"ik4rus://audio/volume/{Math.Max(0, app._audioControlService.MasterVolumePercent - 5)}");
+                        break;
+                }
+            });
+            return true;
+        }
+    }
+
     private void ShutdownCleanly()
     {
+        _pointerCoordinator?.Dispose();
+        _pointerCoordinator = null;
+        _quickWheelOverlayWindow?.Close();
+        _quickWheelOverlayWindow = null;
+        _spotlightCursorOverlayWindow?.Close();
+        _spotlightCursorOverlayWindow = null;
         _windowsIntegration?.Dispose();
         _windowsIntegration = null;
         _sysMonIdleReleaseTimer?.Stop();
@@ -2418,6 +2671,12 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _pointerCoordinator?.Dispose();
+        _pointerCoordinator = null;
+        _quickWheelOverlayWindow?.Close();
+        _quickWheelOverlayWindow = null;
+        _spotlightCursorOverlayWindow?.Close();
+        _spotlightCursorOverlayWindow = null;
         _sysMonIdleReleaseTimer?.Stop();
         _extendedStripTimer?.Stop();
         _extendedStripTelemetrySub?.Dispose();

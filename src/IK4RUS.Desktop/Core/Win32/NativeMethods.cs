@@ -455,6 +455,14 @@ internal static class NativeMethods
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
     }
 
+    public static void ApplyClickThroughOverlayStyle(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+    }
+
     public static void MoveWindowPhysicalPixels(IntPtr hwnd, int x, int y, int width, int height, bool resize, bool activate = false)
     {
         if (hwnd == IntPtr.Zero) return;
