@@ -400,6 +400,13 @@ internal static class Program
         Run("V3.0.29 QuickWheelNestedSubmenuEditorPersistenceRoutingAndRender: default Media submenu, depth 1..3 child CRUD, 4/6/8/12 validation, back/breadcrumb, cycle/safety reject, reload, mock click/release routing & TR/EN/a11y Dark/Light render", () => V3Tests.TestV3029QuickWheelNestedSubmenuEditorPersistenceRoutingAndRender(EnsureWpfApplicationResources));
         Run("V3.0.30 WorkspaceMemoryStartupPromptAuthorizedRestoreAndSingleInstance: --workspace-restore-prompt preview-only, opt-in startup adapter, unsafe path reject, approve/decline/cancel, version-safe one-use token, retry, existing match, TR/EN & Dark/Light render", () => V3Tests.TestV3030WorkspaceMemoryStartupPromptAndLiveRestoreRouting(EnsureWpfApplicationResources));
 
+        // V3.0-DEV.8 Shortcut Management, Compatibility & Conflict Avoidance
+        Run("V3.0.31 ShortcutChordNormalizationLayoutAndAltGrSemantics: canonical modifier order, lone-modifier reject, TR-Q/TR-F/EN KLID, AltGr symbol overlap, OEM drift & single-key global guard", Dev8ShortcutTests.TestV3031ShortcutChordNormalizationLayoutAndAltGrSemantics);
+        Run("V3.0.32 ShortcutCatalogConflictEvaluatorAlternativesAndOsProbe: 13 global + Explorer + mouse + local inventory, dup/reserved/risky eval, mock & disposable RegisterHotKey probe & non-mutating safe alternatives", Dev8ShortcutTests.TestV3032ShortcutCatalogConflictEvaluatorAlternativesAndOsProbe);
+        Run("V3.0.33 SharedMouseTriggerArbitrationAndNativeInputPreservation: QuickWheel/Gesture overlap, right/middle/XButton/SmartCorners/Spotlight checks & SharedPointerCoordinator non-swallowing fixture", Dev8ShortcutTests.TestV3033SharedMouseTriggerArbitrationAndNativeInputPreservation);
+        Run("V3.0.34 ShortcutAppRulesGamingModeAndStrictJsonPortability: OFF defaults, opt-in VS Code/Gaming rules, persistence, strict data-only JSON export/dry-run/approve & unsafe payload rejection", Dev8ShortcutTests.TestV3034ShortcutAppRulesGamingModeAndStrictJsonPortability);
+        Run("V3.0.35 ShortcutManagerStudioUiExplicitRecordingAndSettingsIntegration: SettingsWindow hosting, explicit chord capture gate, JSON export, reset defaults & TR/EN Dark/Light compatibility", () => Dev8ShortcutTests.TestV3035ShortcutManagerStudioUiExplicitRecordingAndSettingsIntegration(EnsureWpfApplicationResources));
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();

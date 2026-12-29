@@ -701,20 +701,20 @@ public partial class App : System.Windows.Application
         _trayService.ReindexAppsRequested += ReindexAppsWithNotification;
         _trayService.ExitRequested += ShutdownCleanly;
 
-        // Global Hotkeys
-        _hotkeyService.CommandSpaceTriggered += () => Dispatcher.BeginInvoke(ToggleCommandSpace);
-        _hotkeyService.RepositionCoreTriggered += () => Dispatcher.BeginInvoke(CycleDynamicCoreMonitor);
-        _hotkeyService.ControlCenterTriggered += () => Dispatcher.BeginInvoke(ToggleControlCenter);
-        _hotkeyService.ShelfTriggered += () => Dispatcher.BeginInvoke(ToggleShelf);
-        _hotkeyService.ClipboardTriggered += () => Dispatcher.BeginInvoke(ToggleClipboard);
-        _hotkeyService.WorkspacesTriggered += () => Dispatcher.BeginInvoke(ToggleWorkspaces);
-        _hotkeyService.CanvasEditTriggered += () => Dispatcher.BeginInvoke(ToggleDesktopCanvasEditMode);
-        _hotkeyService.AppSwitcherTriggered += () => Dispatcher.BeginInvoke(ToggleAppSwitcher);
-        _hotkeyService.UniversalPipTriggered += () => Dispatcher.BeginInvoke(LaunchUniversalPipForForeground);
-        _hotkeyService.ScreenCaptureTriggered += () => Dispatcher.BeginInvoke(OpenCaptureStudio);
-        _hotkeyService.InstantReplaySaveTriggered += () => Dispatcher.BeginInvoke(() => _ = SaveInstantReplayFromShortcutAsync());
-        _hotkeyService.NotificationHubTriggered += () => Dispatcher.BeginInvoke(ToggleNotificationHub);
-        _hotkeyService.WindowPeekTriggered += () => Dispatcher.BeginInvoke(CycleWindowPeekFromShortcut);
+        // Global Hotkeys (guarded by opt-in App Rules & Gaming Mode hotkey suppression)
+        _hotkeyService.CommandSpaceTriggered += () => DispatchGlobalShortcut("global.command_space", ToggleCommandSpace);
+        _hotkeyService.RepositionCoreTriggered += () => DispatchGlobalShortcut("global.reposition_core", CycleDynamicCoreMonitor);
+        _hotkeyService.ControlCenterTriggered += () => DispatchGlobalShortcut("global.control_center", ToggleControlCenter);
+        _hotkeyService.ShelfTriggered += () => DispatchGlobalShortcut("global.shelf", ToggleShelf);
+        _hotkeyService.ClipboardTriggered += () => DispatchGlobalShortcut("global.clipboard", ToggleClipboard);
+        _hotkeyService.WorkspacesTriggered += () => DispatchGlobalShortcut("global.workspaces", ToggleWorkspaces);
+        _hotkeyService.CanvasEditTriggered += () => DispatchGlobalShortcut("global.canvas_edit", ToggleDesktopCanvasEditMode);
+        _hotkeyService.AppSwitcherTriggered += () => DispatchGlobalShortcut("global.app_switcher", ToggleAppSwitcher);
+        _hotkeyService.UniversalPipTriggered += () => DispatchGlobalShortcut("global.universal_pip", LaunchUniversalPipForForeground);
+        _hotkeyService.ScreenCaptureTriggered += () => DispatchGlobalShortcut("global.capture_studio", OpenCaptureStudio);
+        _hotkeyService.InstantReplaySaveTriggered += () => DispatchGlobalShortcut("global.instant_replay", () => _ = SaveInstantReplayFromShortcutAsync());
+        _hotkeyService.NotificationHubTriggered += () => DispatchGlobalShortcut("global.notification_hub", ToggleNotificationHub);
+        _hotkeyService.WindowPeekTriggered += () => DispatchGlobalShortcut("global.window_peek", CycleWindowPeekFromShortcut);
 
         ApplyAllSettings(notifySaved: false, notifyHotkeyConflicts: true);
 
@@ -1575,24 +1575,31 @@ public partial class App : System.Windows.Application
         MotionEngine.UserReduceMotion = s.ReduceMotion;
         MotionEngine.AnimationSpeedScale = ThemeEngine.ResolveAnimationSpeedScale(s.AnimationSpeed);
 
+        bool IsSlotActive(string slotId, bool moduleEnabled) =>
+            moduleEnabled && !(s.DisabledGlobalShortcutIds?.Contains(slotId) == true);
+
         var cmdStatus = _hotkeyService.RegisterCommandSpaceHotkey(
             new HotkeyBinding(s.CommandSpaceModifiers, s.CommandSpaceKey),
-            allowFallback: s.AllowHotkeyFallback);
+            allowFallback: s.AllowHotkeyFallback,
+            enabled: IsSlotActive("global.command_space", true));
 
         var repoStatus = _hotkeyService.RegisterRepositionHotkey(
-            new HotkeyBinding(s.RepositionModifiers, s.RepositionKey));
+            new HotkeyBinding(s.RepositionModifiers, s.RepositionKey),
+            allowFallback: true,
+            enabled: IsSlotActive("global.reposition_core", s.ShowDynamicCore));
 
         var ccStatus = _hotkeyService.RegisterControlCenterHotkey(
             new HotkeyBinding(s.ControlCenterModifiers, s.ControlCenterKey),
-            allowFallback: s.AllowHotkeyFallback);
+            allowFallback: s.AllowHotkeyFallback,
+            enabled: IsSlotActive("global.control_center", true));
 
         var shelfStatus = _hotkeyService.RegisterShelfHotkey(
             new HotkeyBinding(s.ShelfModifiers, s.ShelfKey),
-            enabled: s.EnableShelfModule);
+            enabled: IsSlotActive("global.shelf", s.EnableShelfModule));
 
         var clipStatus = _hotkeyService.RegisterClipboardHotkey(
             new HotkeyBinding(s.ClipboardModifiers, s.ClipboardKey),
-            enabled: true);
+            enabled: IsSlotActive("global.clipboard", true));
 
         if (s.EnableClipboardHistory || _clipboardService is not null)
         {
@@ -1631,28 +1638,28 @@ public partial class App : System.Windows.Application
 
         var wsStatus = _hotkeyService.RegisterWorkspacesHotkey(
             new HotkeyBinding(s.WorkspacesModifiers, s.WorkspacesKey),
-            enabled: s.EnableWorkspacesModule);
+            enabled: IsSlotActive("global.workspaces", s.EnableWorkspacesModule));
         _hotkeyService.RegisterCanvasEditHotkey(
             new HotkeyBinding(s.CanvasEditModifiers, s.CanvasEditKey),
-            enabled: s.EnableDesktopCanvas);
+            enabled: IsSlotActive("global.canvas_edit", s.EnableDesktopCanvas));
         _hotkeyService.RegisterAppSwitcherHotkey(
             new HotkeyBinding(s.AppSwitcherModifiers, s.AppSwitcherKey),
-            enabled: s.EnableAppSwitcher);
+            enabled: IsSlotActive("global.app_switcher", s.EnableAppSwitcher));
         _hotkeyService.RegisterUniversalPipHotkey(
             new HotkeyBinding(s.PipModifiers, s.PipKey),
-            enabled: s.EnableUniversalPip);
+            enabled: IsSlotActive("global.universal_pip", s.EnableUniversalPip));
         _hotkeyService.RegisterScreenCaptureHotkey(
             new HotkeyBinding(s.CaptureModifiers, s.CaptureKey),
-            enabled: s.EnableScreenCaptureStudio);
+            enabled: IsSlotActive("global.capture_studio", s.EnableScreenCaptureStudio));
         _hotkeyService.RegisterInstantReplaySaveHotkey(
             new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey),
-            enabled: s.EnableScreenRecorder && s.EnableInstantReplay);
+            enabled: IsSlotActive("global.instant_replay", s.EnableScreenRecorder && s.EnableInstantReplay));
         _hotkeyService.RegisterNotificationHubHotkey(
             new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey),
-            enabled: s.EnableNotificationHub);
+            enabled: IsSlotActive("global.notification_hub", s.EnableNotificationHub));
         _hotkeyService.RegisterWindowPeekHotkey(
             new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey),
-            enabled: s.EnableWindowPeek);
+            enabled: IsSlotActive("global.window_peek", s.EnableWindowPeek));
         if (s.EnableDesktopCanvas && (_desktopCanvasManager is not null || (_serviceHub?.WidgetLayout.ActiveLayout.Widgets.Count ?? 0) > 0))
         {
             EnsureDesktopCanvasManager()?.SetEnabled(true);
@@ -3528,6 +3535,44 @@ public partial class App : System.Windows.Application
                 }
             }).Task.ConfigureAwait(false);
         }
+    }
+
+    private void DispatchGlobalShortcut(string shortcutId, Action handler)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ShouldSuppressGlobalShortcut(shortcutId))
+                return;
+            handler();
+        });
+    }
+
+    private bool ShouldSuppressGlobalShortcut(string shortcutId)
+    {
+        if (_serviceHub is null) return false;
+        bool gamingActive = _serviceHub.HasCreatedGamingMode && _serviceHub.GamingMode.IsGamingActive;
+        bool suppressOnGaming = _settingsStore?.Current.SuppressGlobalHotkeysInGamingMode == true;
+
+        if (!_serviceHub.HasCreatedShortcutAppRules && !suppressOnGaming)
+            return false;
+
+        string fgProc = string.Empty;
+        try
+        {
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            if (fg != IntPtr.Zero)
+            {
+                NativeMethods.GetWindowThreadProcessId(fg, out uint pid);
+                if (pid != 0 && pid != (uint)Environment.ProcessId)
+                {
+                    using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+                    fgProc = p.ProcessName;
+                }
+            }
+        }
+        catch { }
+
+        return _serviceHub.ShortcutAppRules.ShouldSuppressShortcut(shortcutId, fgProc, gamingActive, out _);
     }
 
     private void CycleWindowPeekFromShortcut()

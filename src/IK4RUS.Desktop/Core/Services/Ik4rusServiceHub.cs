@@ -8,6 +8,7 @@ using IK4RUS.Desktop.Core.Gaming;
 using IK4RUS.Desktop.Core.Spotlight;
 using IK4RUS.Desktop.Core.Focus;
 using IK4RUS.Desktop.Core.Gestures;
+using IK4RUS.Desktop.Core.Hotkeys;
 using IK4RUS.Desktop.Core.Lyrics;
 using IK4RUS.Desktop.Core.Monitors;
 using IK4RUS.Desktop.Core.Notifications;
@@ -108,6 +109,7 @@ public sealed class Ik4rusServiceHub : IDisposable
     private SmartFoldersService? _smartFolders;
     private AutomationStudioService? _automationStudio;
     private PerformanceOverlayService? _performanceOverlay;
+    private ShortcutAppRulesService? _shortcutAppRules;
 
     public SettingsStore SettingsStore => _settingsStore;
     public MonitorService MonitorService => _monitorService;
@@ -261,6 +263,26 @@ public sealed class Ik4rusServiceHub : IDisposable
             performance: Performance,
             presentationProvider: null,
             enabled: _settingsStore.Current.EnablePerformanceOverlay));
+
+    public ShortcutAppRulesService ShortcutAppRules
+    {
+        get
+        {
+            if (_shortcutAppRules is not null) return _shortcutAppRules;
+            lock (_gate)
+            {
+                if (_shortcutAppRules is null)
+                {
+                    _shortcutAppRules = new ShortcutAppRulesService(_settingsStore.DataDirectory);
+                    if (_settingsStore.Current.SuppressGlobalHotkeysInGamingMode && !_shortcutAppRules.SuppressGlobalHotkeysInGamingMode)
+                        _shortcutAppRules.SetSuppressGlobalHotkeysInGamingMode(true);
+                }
+                return _shortcutAppRules;
+            }
+        }
+    }
+
+    public bool HasCreatedShortcutAppRules => _shortcutAppRules is not null;
 
     public bool HasCreatedPointerServices =>
         _quickWheel is not null || _mouseGestures is not null || _smartCorners is not null || _spotlightCursor is not null;

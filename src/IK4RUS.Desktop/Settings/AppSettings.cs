@@ -318,6 +318,11 @@ public sealed class AppSettings
     public bool PerformanceOverlayClickThrough { get; set; } = false;
     public string PerformanceOverlayGamingBehavior { get; set; } = "SuspendOverlay";
 
+    // V3.0-DEV.8 Central Shortcut Management & Compatibility (preserves 100% of existing DEV.7 assignments by default)
+    public HashSet<string> DisabledGlobalShortcutIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool SuppressGlobalHotkeysInGamingMode { get; set; } = false; // Strictly opt-in OFF by default
+    public string ShortcutKeyboardLayoutPreference { get; set; } = "AutoDetect"; // AutoDetect | TurkishQ | TurkishF | EnglishUs
+
     // Persisted user data
     public List<FavoriteEntry> Favorites { get; set; } = [];
     public List<RecentLaunchEntry> RecentLaunches { get; set; } = [];

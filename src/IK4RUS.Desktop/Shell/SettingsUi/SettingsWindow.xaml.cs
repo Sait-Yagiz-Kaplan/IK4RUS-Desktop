@@ -85,6 +85,7 @@ public partial class SettingsWindow : Window
     private SmartFoldersStudioView? _smartFoldersStudioView;
     private AutomationStudioView? _automationStudioView;
     private PerformanceOverlayStudioView? _performanceOverlayStudioView;
+    private ShortcutManagerStudioView? _shortcutManagerStudioView;
 
     public V3WorkspaceSuiteView? V3WorkspaceSuite => _v3WorkspaceSuiteView;
     public QuickWheelStudioView? QuickWheelStudio => _quickWheelStudioView;
@@ -96,6 +97,7 @@ public partial class SettingsWindow : Window
     public SmartFoldersStudioView? SmartFoldersStudio => _smartFoldersStudioView;
     public AutomationStudioView? AutomationStudio => _automationStudioView;
     public PerformanceOverlayStudioView? PerformanceOverlayStudio => _performanceOverlayStudioView;
+    public ShortcutManagerStudioView? ShortcutManagerStudio => _shortcutManagerStudioView;
     private readonly ObservableCollection<CustomCommandEntry> _customCommands = [];
     private readonly ObservableCollection<CoreSlotItem> _coreSlots = [];
     private readonly ObservableCollection<UserAliasItem> _userAliases = [];
@@ -444,6 +446,15 @@ public partial class SettingsWindow : Window
             _performanceOverlayStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
             PerformanceOverlayStudioHost.Content = _performanceOverlayStudioView;
         }
+
+        _shortcutManagerStudioView = new ShortcutManagerStudioView(_settingsStore, _serviceHub);
+        _shortcutManagerStudioView.ShortcutsChanged += () =>
+        {
+            LoadFromCurrentSettings();
+            SettingsApplied?.Invoke();
+        };
+        _shortcutManagerStudioView.NotificationRequested += msg => NotificationRequested?.Invoke(msg);
+        ShortcutManagerStudioHost.Content = _shortcutManagerStudioView;
 
         LocalizationService.Instance.LanguageChanged += ApplyLocalizedTexts;
         ApplyLocalizedTexts();
@@ -921,18 +932,19 @@ public partial class SettingsWindow : Window
         var s = _settingsStore.Current;
         var entries = new List<(string, HotkeyBinding, bool)>
         {
-            ("Command Space", new HotkeyBinding(CmdModCombo.SelectedItem as string ?? "Alt", CmdKeyCombo.SelectedItem as string ?? "Space"), true),
-            ("Dynamic Core Monitör", new HotkeyBinding(RepoModCombo.SelectedItem as string ?? "Alt+Shift", RepoKeyCombo.SelectedItem as string ?? "R"), true),
-            ("Denetim Merkezi", new HotkeyBinding(CcModCombo.SelectedItem as string ?? "Ctrl+Alt", CcKeyCombo.SelectedItem as string ?? "Space"), true),
-            ("Shelf", new HotkeyBinding(ShelfModCombo.SelectedItem as string ?? "Alt+Shift", ShelfKeyCombo.SelectedItem as string ?? "S"), EnableShelfCheck.IsChecked == true),
-            ("Clipboard", new HotkeyBinding(ClipModCombo.SelectedItem as string ?? "Alt", ClipKeyCombo.SelectedItem as string ?? "V"), true),
-            ("Workspaces", new HotkeyBinding(WsModCombo.SelectedItem as string ?? "Alt+Shift", WsKeyCombo.SelectedItem as string ?? "W"), EnableWorkspacesCheck.IsChecked == true),
-            ("App Switcher", new HotkeyBinding(s.AppSwitcherModifiers, s.AppSwitcherKey), EnableAppSwitcherCheck.IsChecked == true),
-            ("Universal PiP", new HotkeyBinding(s.PipModifiers, s.PipKey), EnableUniversalPipCheck.IsChecked == true),
-            ("Capture Studio", new HotkeyBinding(s.CaptureModifiers, s.CaptureKey), EnableScreenCaptureCheck.IsChecked == true),
-            ("Instant Replay", new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey), EnableScreenRecorderCheck.IsChecked == true && EnableInstantReplayCheck.IsChecked == true),
-            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), EnableNotifHubCheck.IsChecked == true),
-            ("Window Peek", new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey), s.EnableWindowPeek)
+            ("Command Space", new HotkeyBinding(CmdModCombo.SelectedItem as string ?? "Alt", CmdKeyCombo.SelectedItem as string ?? "Space"), !(s.DisabledGlobalShortcutIds?.Contains("global.command_space") == true)),
+            ("Dynamic Core Monitör", new HotkeyBinding(RepoModCombo.SelectedItem as string ?? "Alt+Shift", RepoKeyCombo.SelectedItem as string ?? "R"), s.ShowDynamicCore && !(s.DisabledGlobalShortcutIds?.Contains("global.reposition_core") == true)),
+            ("Denetim Merkezi", new HotkeyBinding(CcModCombo.SelectedItem as string ?? "Ctrl+Alt", CcKeyCombo.SelectedItem as string ?? "Space"), !(s.DisabledGlobalShortcutIds?.Contains("global.control_center") == true)),
+            ("Shelf", new HotkeyBinding(ShelfModCombo.SelectedItem as string ?? "Alt+Shift", ShelfKeyCombo.SelectedItem as string ?? "S"), EnableShelfCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.shelf") == true)),
+            ("Clipboard", new HotkeyBinding(ClipModCombo.SelectedItem as string ?? "Alt", ClipKeyCombo.SelectedItem as string ?? "V"), !(s.DisabledGlobalShortcutIds?.Contains("global.clipboard") == true)),
+            ("Workspaces", new HotkeyBinding(WsModCombo.SelectedItem as string ?? "Alt+Shift", WsKeyCombo.SelectedItem as string ?? "W"), EnableWorkspacesCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.workspaces") == true)),
+            ("Desktop Canvas Edit", new HotkeyBinding(s.CanvasEditModifiers, s.CanvasEditKey), s.EnableDesktopCanvas && !(s.DisabledGlobalShortcutIds?.Contains("global.canvas_edit") == true)),
+            ("App Switcher", new HotkeyBinding(s.AppSwitcherModifiers, s.AppSwitcherKey), EnableAppSwitcherCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.app_switcher") == true)),
+            ("Universal PiP", new HotkeyBinding(s.PipModifiers, s.PipKey), EnableUniversalPipCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.universal_pip") == true)),
+            ("Capture Studio", new HotkeyBinding(s.CaptureModifiers, s.CaptureKey), EnableScreenCaptureCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.capture_studio") == true)),
+            ("Instant Replay", new HotkeyBinding(s.InstantReplayModifiers, s.InstantReplayKey), EnableScreenRecorderCheck.IsChecked == true && EnableInstantReplayCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.instant_replay") == true)),
+            ("Notification Hub", new HotkeyBinding(s.NotificationHubModifiers, s.NotificationHubKey), EnableNotifHubCheck.IsChecked == true && !(s.DisabledGlobalShortcutIds?.Contains("global.notification_hub") == true)),
+            ("Window Peek", new HotkeyBinding(s.WindowPeekModifiers, s.WindowPeekKey), s.EnableWindowPeek && !(s.DisabledGlobalShortcutIds?.Contains("global.window_peek") == true))
         };
 
         var conflicts = GlobalHotkeyService.DetectBindingConflicts(entries);

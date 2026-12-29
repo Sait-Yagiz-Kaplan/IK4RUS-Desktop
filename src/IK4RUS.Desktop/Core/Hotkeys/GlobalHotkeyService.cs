@@ -137,10 +137,22 @@ public sealed class GlobalHotkeyService : IDisposable
         _hwndSource.AddHook(WndProc);
     }
 
-    public HotkeyRegistrationStatus RegisterCommandSpaceHotkey(HotkeyBinding requested, bool allowFallback = true)
+    public HotkeyRegistrationStatus RegisterCommandSpaceHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
         Initialize();
         UnregisterById(CommandSpaceHotkeyId, ref _cmdRegistered);
+
+        if (!enabled || string.IsNullOrWhiteSpace(requested.Key))
+        {
+            CommandSpaceStatus = new(false, false, requested, null, "Disabled");
+            return CommandSpaceStatus;
+        }
+
+        if (IsRefusedReservedBinding(requested, out string refusedMsg))
+        {
+            CommandSpaceStatus = new(false, false, requested, null, refusedMsg);
+            return CommandSpaceStatus;
+        }
 
         if (TryRegister(CommandSpaceHotkeyId, requested, out int err))
         {
@@ -191,10 +203,22 @@ public sealed class GlobalHotkeyService : IDisposable
         new("Alt+Shift", "M")
     ];
 
-    public HotkeyRegistrationStatus RegisterRepositionHotkey(HotkeyBinding requested, bool allowFallback = true)
+    public HotkeyRegistrationStatus RegisterRepositionHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
         Initialize();
         UnregisterById(RepositionCoreHotkeyId, ref _repositionRegistered);
+
+        if (!enabled || string.IsNullOrWhiteSpace(requested.Key))
+        {
+            RepositionStatus = new(false, false, requested, null, "Disabled");
+            return RepositionStatus;
+        }
+
+        if (IsRefusedReservedBinding(requested, out string refusedMsg))
+        {
+            RepositionStatus = new(false, false, requested, null, refusedMsg);
+            return RepositionStatus;
+        }
 
         if (TryRegister(RepositionCoreHotkeyId, requested, out int err))
         {
@@ -240,10 +264,22 @@ public sealed class GlobalHotkeyService : IDisposable
     /// Registers Control Center global hotkey (default Ctrl+Alt+Space).
     /// Automatically avoids colliding with Command Space's active binding (e.g. if Command Space fell back to Ctrl+Alt+Space).
     /// </summary>
-    public HotkeyRegistrationStatus RegisterControlCenterHotkey(HotkeyBinding requested, bool allowFallback = true)
+    public HotkeyRegistrationStatus RegisterControlCenterHotkey(HotkeyBinding requested, bool allowFallback = true, bool enabled = true)
     {
         Initialize();
         UnregisterById(ControlCenterHotkeyId, ref _controlCenterRegistered);
+
+        if (!enabled || string.IsNullOrWhiteSpace(requested.Key))
+        {
+            ControlCenterStatus = new(false, false, requested, null, "Disabled");
+            return ControlCenterStatus;
+        }
+
+        if (IsRefusedReservedBinding(requested, out string refusedMsg))
+        {
+            ControlCenterStatus = new(false, false, requested, null, refusedMsg);
+            return ControlCenterStatus;
+        }
 
         bool collidesWithCmd = CommandSpaceStatus.ActiveBinding is not null &&
                                CommandSpaceStatus.ActiveBinding.DisplayLabel.Equals(requested.DisplayLabel, StringComparison.OrdinalIgnoreCase);
@@ -488,23 +524,47 @@ public sealed class GlobalHotkeyService : IDisposable
 
     /// <summary>
     /// Pre-detects duplicate/conflicting bindings across all configurable IK4RUS shortcuts before saving.
+    /// Uses canonical chord normalization so reordered modifiers (e.g., Alt+Ctrl+Space vs Ctrl+Alt+Space) are caught.
     /// </summary>
     public static IReadOnlyList<(string ActionA, string ActionB, string Binding)> DetectBindingConflicts(
         IEnumerable<(string ActionName, HotkeyBinding Binding, bool Enabled)> entries)
     {
         var conflicts = new List<(string, string, string)>();
-        var list = entries.Where(e => e.Enabled).ToList();
+        var list = entries
+            .Where(e => e.Enabled && !string.IsNullOrWhiteSpace(e.Binding.Key))
+            .Select(e =>
+            {
+                string norm = ShortcutChord.TryParse(e.Binding.Modifiers, e.Binding.Key, out var chord) && !chord.IsEmpty
+                    ? chord.NormalizedId
+                    : e.Binding.DisplayLabel;
+                return (e.ActionName, e.Binding, Normalized: norm);
+            })
+            .ToList();
+
         for (int i = 0; i < list.Count; i++)
         {
             for (int j = i + 1; j < list.Count; j++)
             {
-                if (string.Equals(list[i].Binding.DisplayLabel, list[j].Binding.DisplayLabel, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(list[i].Normalized, list[j].Normalized, StringComparison.OrdinalIgnoreCase))
                 {
-                    conflicts.Add((list[i].ActionName, list[j].ActionName, list[i].Binding.DisplayLabel));
+                    conflicts.Add((list[i].ActionName, list[j].ActionName, list[i].Normalized));
                 }
             }
         }
         return conflicts;
+    }
+
+    private static bool IsRefusedReservedBinding(HotkeyBinding binding, out string message)
+    {
+        message = string.Empty;
+        if (ShortcutChord.TryParse(binding.Modifiers, binding.Key, out var chord) &&
+            !chord.IsEmpty &&
+            ShortcutConflictEvaluator.IsHardReservedWindowsCombo(chord))
+        {
+            message = $"Refused: Windows reserved shortcut ({chord.DisplayLabel}) is always preserved";
+            return true;
+        }
+        return false;
     }
 
     public static bool TryParseBinding(HotkeyBinding binding, out uint modifiers, out uint virtualKey)
@@ -512,27 +572,10 @@ public sealed class GlobalHotkeyService : IDisposable
         modifiers = NativeMethods.MOD_NOREPEAT;
         virtualKey = 0;
 
-        if (!string.IsNullOrWhiteSpace(binding.Modifiers))
+        if (ShortcutChord.TryParse(binding.Modifiers, binding.Key, out var chord) && !chord.IsEmpty)
         {
-            var parts = binding.Modifiers.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var part in parts)
-            {
-                switch (part.ToUpperInvariant())
-                {
-                    case "ALT": modifiers |= NativeMethods.MOD_ALT; break;
-                    case "CTRL":
-                    case "CONTROL": modifiers |= NativeMethods.MOD_CONTROL; break;
-                    case "SHIFT": modifiers |= NativeMethods.MOD_SHIFT; break;
-                    case "WIN":
-                    case "WINDOWS": modifiers |= NativeMethods.MOD_WIN; break;
-                    default: return false;
-                }
-            }
-        }
-
-        if (Enum.TryParse<Key>(binding.Key, ignoreCase: true, out var wpfKey))
-        {
-            virtualKey = (uint)KeyInterop.VirtualKeyFromKey(wpfKey);
+            modifiers = chord.ToWin32Modifiers(noRepeat: true);
+            virtualKey = chord.VirtualKey;
             return virtualKey != 0;
         }
 
@@ -543,6 +586,16 @@ public sealed class GlobalHotkeyService : IDisposable
     {
         lastError = 0;
         if (_hwndSource is null || _hwndSource.Handle == IntPtr.Zero) return false;
+        if (string.IsNullOrWhiteSpace(binding.Key))
+        {
+            lastError = 87;
+            return false;
+        }
+        if (IsRefusedReservedBinding(binding, out _))
+        {
+            lastError = 1409;
+            return false;
+        }
         if (!TryParseBinding(binding, out uint mods, out uint vk))
         {
             lastError = 87; // ERROR_INVALID_PARAMETER
