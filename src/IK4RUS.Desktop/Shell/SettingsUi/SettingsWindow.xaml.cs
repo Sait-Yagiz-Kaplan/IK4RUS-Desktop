@@ -360,7 +360,8 @@ public partial class SettingsWindow : Window
                     restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
                     applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
                     applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
-                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId),
+                    ensureWidgetLayout: layoutId => _serviceHub.WidgetLayout.EnsureLayoutExists(layoutId));
                 if (res.Success)
                 {
                     _settingsStore.Update(s => s.ActiveDesktopSpaceId = res.ActiveSpaceId);
@@ -377,7 +378,8 @@ public partial class SettingsWindow : Window
                     restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
                     applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
                     applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
-                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                    applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId),
+                    ensureWidgetLayout: layoutId => _serviceHub.WidgetLayout.EnsureLayoutExists(layoutId));
                 if (res.Success)
                 {
                     _settingsStore.Update(s => s.ActiveDesktopSpaceId = res.ActiveSpaceId);
@@ -389,7 +391,11 @@ public partial class SettingsWindow : Window
             {
                 var res = _serviceHub.DesktopSpaces.RollbackLastSwitch(
                     applyTheme: themeId => IK4RUS.Desktop.DesignSystem.Themes.ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
-                    applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                    applyWidgetLayout: layoutId =>
+                    {
+                        _serviceHub.WidgetLayout.EnsureLayoutExists(layoutId);
+                        _serviceHub.WidgetLayout.SwitchLayout(layoutId);
+                    },
                     undoWindowLayout: () => _serviceHub.DesktopLayoutMemory.UndoLastRestore());
                 if (res.Success)
                 {

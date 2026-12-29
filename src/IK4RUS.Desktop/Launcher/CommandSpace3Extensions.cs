@@ -397,14 +397,14 @@ public static class CommandSpace3Router
             return (true, false, "Geçersiz pencere");
         }
 
-        if (lower is "media/playpause" or "media/next" or "media/prev")
+        if (lower is "media/playpause" or "media/play-pause" or "media/next" or "media/prev" or "media/previous")
         {
             bool tr = Localization.LocalizationService.Instance.IsTurkish;
             var cur = hub.Media.Current;
             if (!cur.HasActiveSession)
                 return (true, false, tr ? "Aktif medya oturumu yok" : "No active media session");
 
-            if (lower == "media/playpause")
+            if (lower is "media/playpause" or "media/play-pause")
             {
                 if (!cur.SupportsAnyPlayPause)
                     return (true, false, tr ? "Medya oynat/duraklat desteklenmiyor" : "Play/Pause not supported");

@@ -1,6 +1,6 @@
-# Open-Source Provenance & License Verification — IK4RUS Desktop V2.0
+# Open-Source Provenance & License Verification — IK4RUS Desktop V2.0 / V3.0
 
-**Last Updated**: 2026-12-27 (`V2.0-DEV.6` — Stage 4 Residual AAC Muxing + Stage 5 Cross-Module Integration, Settings, TR/EN & Polish)  
+**Last Updated**: 2026-12-29 (`V3.0-DEV.6` — Final Bounded Integration, Security & Publish-Readiness Pass)  
 **Policy**: Inspect actual repository licenses, tech stacks, and source files before adopting any library or code pattern. Prefer MIT / Apache-2.0 / BSD for .NET 8 / WPF / Windows x64 compatibility; NEVER copy GPL/AGPL/incompatible code; NEVER claim verbatim source integration from high-level ideas or uninspected raw blobs; document honest sandbox/network limitations when raw upstream checkout is unavailable.
 
 ---
@@ -52,3 +52,11 @@
 | **NickeManarin/ScreenToGif** (`https://github.com/NickeManarin/ScreenToGif`) | **Ms-PL** (Microsoft Public License, verified via authorized `search_web`) | C# / WPF | **Ms-PL evaluated** — raw source unavailable in offline sandbox | Verified Ms-PL license via authorized web search. Zero upstream files copied; IK4RUS built original native WPF `CaptureEditorEngine.cs` & `CaptureStudioWindow.xaml/.cs` with pixel-baked permanent sensitive redaction, blur/pixelate, undo/redo, crop/resize, and beautifier templates. |
 | **ShareX/ShareX** (`https://github.com/ShareX/ShareX`) | **GPL-3.0** (verified via authorized `search_web`) | C# / WinForms | **Incompatible license (GPL-3.0)** | **Zero code copied.** License verified as GPL-3.0; strictly excluded from any source reuse. |
 | **Microsoft Learn Official Docs — Media Foundation `IMFSinkWriter` (H.264 + AAC Encoder MFT), WASAPI Loopback/Capture, `Windows.Media.Ocr`, WIC Encoders** (`learn.microsoft.com`) | Official Windows Platform API | `mfplat.dll`, `mfreadwrite.dll` (`MFMediaType_Audio`, `MFAudioFormat_AAC`, `MFAudioFormat_PCM`), `CoreAudio` WASAPI (`IAudioClient`/`IAudioCaptureClient`), `combase.dll` (`Windows.Media.Ocr.OcrEngine`), `ole32.dll` (`IWICImagingFactory`), `dwmapi.dll`, `user32.dll` | **Direct Native Platform Interop** | Implemented clean native C# interop wrappers (`MediaFoundationVideoEncoder` with H.264 + 48kHz stereo AAC muxing, `RecorderAudioPipeline` with separate opt-in WASAPI loopback & mic capture + synthetic PCM test fixture + honest Process Loopback limitation, `LocalOcrService`, `ImageFormatSupport`, `Win32SafeCaptureBackend`) with real capability probing and zero external binaries. |
+
+---
+
+## 5. V3.0 (`V3.0-DEV.1`–`V3.0-DEV.6`) Honest Provenance Record
+
+- **Direct Native Integrations:** .NET 8 / WPF runtime and documented Windows 11 Win32/DWM/COM APIs (`SetWindowPos`, `GetWindowPlacement`, `WH_MOUSE_LL` mouse-only hook, `SendInput` for validated safe hotkeys, `SHQueryUserNotificationState`, `GetWindowDisplayAffinity`, `DwmRegisterThumbnail`/`DwmUpdateThumbnailProperties`, `FileSystemWatcher`, WIC/XML/ZIP .NET BCL APIs, `Windows.Data.Pdf`, and `SystemMonitorService` / PDH / DXGI).
+- **Zero Third-Party Code or Packages Added:** `NuGet.Config` enforces cleared package sources; all `.csproj` files carry **0 `<PackageReference>`** entries. All 16 V3.0 modules (`DesktopLayoutMemoryService`, `DynamicWallpaperEngine`, `SmartCornersService`, `GamingModeService`, `WorkspaceMemoryService`, `DynamicCoreWindow` 3.0 extensions, `WindowPeekService`, `MouseGestureEngine`, `SpotlightCursorService`, `DesktopSpacesService`, `SmartFoldersService`, `QuickPreviewService` Universal Preview extensions, `AmbientLightingService`, `AutomationStudioService`, `PerformanceOverlayService`, `QuickWheelService`, and `SharedPointerCoordinator`) are **100% original native C#/WPF code**. Any prior open-source tools listed in Sections 1–4 were evaluated strictly as architectural inspiration and license references, never as copied or linked source.
+- **Bundled Third-Party Assets:** Only `Inter` (SIL OFL 1.1) and `JetBrains Mono` (SIL OFL 1.1) fonts with their verbatim license files under `src/IK4RUS.Desktop/Assets/Fonts/`.

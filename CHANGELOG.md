@@ -1,5 +1,14 @@
 # Changelog — IK4RUS Desktop
 
+## V3.0-DEV.6 (Development Preview — Unreleased)
+- **Final Bounded Real-App Integration & Safety Fixes:**
+  - **Automation Studio (#14) MediaControl Route Alignment (`CommandSpace3Extensions.cs`):** Added `"media/play-pause"` and `"media/previous"` handling to `CommandSpace3Router` so `AppAutomationActionAdapter`'s validated `MediaControl` steps (`play-pause`, `next`, `previous`) execute cleanly in the live application instead of silently returning unhandled.
+  - **Ambient Lighting (#13) Fail-Closed Protected-Content Recovery (`AmbientLightingService.cs`, `App.xaml.cs`):** Fixed `_ambientSampleTimer` permanently stopping on the first protected-window skip while leaving the Dynamic Core indicator stuck active. Added `ShouldContinueSamplingTimer` so sampling still fails closed and clears the palette/LIVE indicator whenever a protected/unverifiable window intersects the target monitor, recovers cleanly once the protected window closes, updates timer interval live when `SampleRateHz` changes, and halts completely on Gaming/Fullscreen/Screen-Off/Hidden/Stop.
+  - **Desktop Spaces (#10) Isolated Widget Layout Creation (`WidgetPlatformServices.cs`, `App.xaml.cs`, `SettingsWindow.xaml.cs`):** Added `WidgetLayoutService.EnsureLayoutExists` and wired `ensureWidgetLayout` across all Space switch, previous-space, and rollback entry points so switching to built-in `"work"` (`"space-work"`) or newly created spaces actually creates and activates isolated widget layouts instead of silently failing `SwitchLayout`. Also synced `ActiveDesktopSpaceId` and `NotificationHubManualQuietMode` in `SettingsStore` from `AppAutomationActionAdapter` execute/undo paths.
+- **Targeted Integration Regression & Publish-Readiness Audit:**
+  - Added `V3.0.28 Dev6FinalIntegrationSafetyRegression` (`192 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`; Pure Headless Non-UI `10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`; `0 Warnings, 0 Errors`).
+  - Completed full `dev/v3.0` (`d63b7e6ef..HEAD`) commit-metadata, tracked-tree, license/provenance, and archive/binary publish-readiness audit (`PUBLISH_READINESS_AUDIT.md`) and documented honest partial/platform boundaries across all 16 modules.
+
 ## V3.0-DEV.5 (Development Preview — Unreleased)
 - **Automation Studio (Feature #14 — Local No-Code Allowlisted Rule Engine):**
   - Added `AutomationStudioService`, `AutomationRuleValidator`, `AutomationStudioView`, and lazy `App.xaml.cs` shared-service event bridge + allowlisted reversible adapter (`EnableAutomationStudio` strictly OFF by default).

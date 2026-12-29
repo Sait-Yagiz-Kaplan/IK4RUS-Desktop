@@ -272,6 +272,28 @@ public sealed class WidgetLayoutService : IIk4rusService
         }
     }
 
+    public bool EnsureLayoutExists(string layoutId, string? name = null)
+    {
+        if (string.IsNullOrWhiteSpace(layoutId)) return false;
+        string cleanId = layoutId.Trim();
+        lock (_gate)
+        {
+            if (_layouts.ContainsKey(cleanId)) return false;
+            var created = new DesktopLayoutDocument
+            {
+                LayoutId = cleanId,
+                Name = string.IsNullOrWhiteSpace(name) ? cleanId : name.Trim(),
+                GridStepDip = ActiveLayout.GridStepDip,
+                UpdatedUtc = DateTime.UtcNow,
+                Widgets = []
+            };
+            SanitizeLayout(created);
+            _layouts[cleanId] = created;
+            SaveLayoutLocked(created);
+            return true;
+        }
+    }
+
     public bool SwitchLayout(string layoutId)
     {
         DesktopLayoutDocument? target;

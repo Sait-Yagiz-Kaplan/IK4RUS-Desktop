@@ -393,6 +393,9 @@ internal static class Program
         Run("V3.0.26 Dev1ToDev4IntegrationDefectFixesVerification: UniversalPreviewStudioView no-leak reload, WindowPeek lock-free suppression callbacks, WindowPeek hotkey conflict & shared Control Center telemetry", () => V3Tests.TestV3026Dev1ToDev4IntegrationDefectFixesVerification(EnsureWpfApplicationResources));
         Run("V3.0.27 Dev5SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals: OFF defaults, lazy hub, 16-tab Settings hosting, TR/EN, dry-run UI, Command Space routes & Dark/Light offscreen renders", () => V3Tests.TestV3027Dev5SettingsStudiosOffDefaultsLazyHubTrEnCommandSpaceAndVisuals(EnsureWpfApplicationResources));
 
+        // V3.0-DEV.6 Final Integration & Safety Regression Verification (100% synthetic/fixture ONLY!)
+        Run("V3.0.28 Dev6FinalIntegrationSafetyRegression: strict V3 OFF defaults, Automation MediaControl route alignment, Ambient protected-content fail-closed recovery & Desktop Spaces isolated widget layout creation", V3Tests.TestV3028Dev6FinalIntegrationSafetyRegression);
+
         Console.WriteLine("------------------------------------------------------------------------------------");
         Console.WriteLine($"RESULT: {_passed} PASS, {_failed} FAIL, {_unavailable} UNAVAILABLE, {_unverified} UNVERIFIED");
         ThemeManager.Instance.Dispose();
@@ -1448,7 +1451,7 @@ internal static class Program
     private static void TestStage1AssemblyVersionMetadata()
     {
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected version >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.5", $"Expected DisplayVersion 'V3.0-DEV.5', got '{AppVersionInfo.DisplayVersion}'");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.6", $"Expected DisplayVersion 'V3.0-DEV.6', got '{AppVersionInfo.DisplayVersion}'");
         Assert(AppVersionInfo.ShortVersion == "3.0", $"Expected ShortVersion '3.0', got '{AppVersionInfo.ShortVersion}'");
 
         var (v03, l03) = SingleInstanceGuard.ParseVersionFromMetadataOrPath(AppVersionInfo.FullVersion, @"C:\dist\IK4RUS-Desktop-V0.3-win-x64\IK4RUS.Desktop.exe");
@@ -2223,7 +2226,7 @@ internal static class Program
     {
         EnsureWpfApplicationResources();
         Assert(AppVersionInfo.CurrentVersion >= new Version(3, 0, 0), $"Expected >= 3.0.0, got {AppVersionInfo.CurrentVersion}");
-        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.5", $"Expected V3.0-DEV.5, got {AppVersionInfo.DisplayVersion}");
+        Assert(AppVersionInfo.DisplayVersion == "V3.0-DEV.6", $"Expected V3.0-DEV.6, got {AppVersionInfo.DisplayVersion}");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.BuildNumber), "BuildNumber must not be empty");
         Assert(!string.IsNullOrWhiteSpace(AppVersionInfo.ExecutablePath), "ExecutablePath must not be empty");
         Assert(AppVersionInfo.ProcessId == Environment.ProcessId && AppVersionInfo.ProcessId > 0, "ProcessId mismatch");
@@ -10701,9 +10704,9 @@ internal static class Program
             Assert(porcelain.Palette.IsLightTheme && porcelain.EvaluateContrast().PassesNormalTextWcag, "Porcelain light contrast failed");
             ThemeManager.Instance.SelectTheme("pistachio", persist: false, transitionMs: 0);
 
-            // 3. Version check confirms V3.0-DEV.5 (NOT Final Stable!)
-            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.5", StringComparison.OrdinalIgnoreCase),
-                $"Expected V3.0-DEV.5 version, got {AppVersionInfo.DisplayVersion}");
+            // 3. Version check confirms V3.0-DEV.6 (NOT Final Stable!)
+            Assert(AppVersionInfo.DisplayVersion.Contains("DEV.6", StringComparison.OrdinalIgnoreCase),
+                $"Expected V3.0-DEV.6 version, got {AppVersionInfo.DisplayVersion}");
         }
         finally
         {

@@ -3610,4 +3610,157 @@ internal static class V3Tests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    // ==================== V3.0.28: DEV.6 Final Integration & Safety Regression Fixes ====================
+
+    private sealed class ToggleableProtectedAmbientSampler : IAmbientFrameSampler
+    {
+        public bool ReturnProtected { get; set; }
+        public int SampleCalls { get; private set; }
+        public int ReleaseCalls { get; private set; }
+
+        public AmbientFrameSample SampleDownsampledFrame(MonitorInfoModel monitor, int targetWidth, int targetHeight)
+        {
+            SampleCalls++;
+            if (ReturnProtected)
+                return new AmbientFrameSample(false, ProtectedContentDetected: true, null, 0, 0, "ProtectedWindowVisibleOnMonitor");
+
+            byte[] px = new byte[targetWidth * targetHeight * 4];
+            for (int i = 0; i + 3 < px.Length; i += 4)
+            {
+                px[i] = 180;     // B
+                px[i + 1] = 220; // G
+                px[i + 2] = 110; // R
+                px[i + 3] = 255; // A
+            }
+            return new AmbientFrameSample(true, false, px, targetWidth, targetHeight, "OK");
+        }
+
+        public void ReleaseResources() => ReleaseCalls++;
+        public void Dispose() => ReleaseResources();
+    }
+
+    public static void TestV3028Dev6FinalIntegrationSafetyRegression()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ik4rus_v3_dev6reg_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var store = new SettingsStore(Path.Combine(tempDir, "settings.json"));
+            store.Load();
+            var monSvc = new MonitorService();
+            using var hub = new Ik4rusServiceHub(store, monSvc);
+
+            // 1. All new V3 opt-in modules default strictly OFF
+            var s = store.Current;
+            Assert(!s.EnableDesktopLayoutMemory && !s.EnableDesktopSpaces && !s.EnableWorkspaceMemory &&
+                   !s.EnableQuickWheel && !s.EnableMouseGestures && !s.EnableSmartCorners && !s.EnableSpotlightCursor &&
+                   !s.EnableGamingMode && !s.EnableDynamicWallpaper && !s.EnableAmbientLighting &&
+                   !s.EnableWindowPeek && !s.EnableSmartFolders && !s.SmartFoldersEnableWatching &&
+                   !s.EnableAutomationStudio && !s.EnablePerformanceOverlay && !s.PerformanceOverlayClickThrough,
+                "All 15 newly introduced V3 opt-in toggles must default strictly OFF");
+
+            // 2. Fix #1: CommandSpace3Router handles Automation Studio MediaControl canonical parameters (play-pause, previous, next)
+            foreach (string param in new[] { "play-pause", "playpause", "next", "previous", "prev" })
+            {
+                var routed = CommandSpace3Router.TryRouteServiceCommand($"ik4rus://media/{param}", hub);
+                Assert(routed.Handled, $"CommandSpace3Router must handle ik4rus://media/{param}");
+            }
+            Assert(AutomationRuleValidator.ValidateStepParameter(AutomationActionKind.MediaControl, "play-pause") is null &&
+                   AutomationRuleValidator.ValidateStepParameter(AutomationActionKind.MediaControl, "next") is null &&
+                   AutomationRuleValidator.ValidateStepParameter(AutomationActionKind.MediaControl, "previous") is null,
+                "AutomationRuleValidator MediaControl parameters must align with CommandSpace3Router");
+
+            // 3. Fix #2: AmbientLightingService protected-content fail-closed skip & clean recovery without killing timer
+            var syntheticMon = new MonitorInfoModel(
+                Handle: IntPtr.Zero,
+                Index: 1,
+                DeviceName: @"\\.\DISPLAY1",
+                FriendlyName: "Synthetic-1",
+                IsPrimary: true,
+                PixelLeft: 0,
+                PixelTop: 0,
+                PixelWidth: 1920,
+                PixelHeight: 1080,
+                WorkLeft: 0,
+                WorkTop: 0,
+                WorkWidth: 1920,
+                WorkHeight: 1040,
+                DpiX: 96,
+                DpiY: 96);
+            using var perf = new PerformanceService();
+            using var sampler = new ToggleableProtectedAmbientSampler();
+            using var amb = new AmbientLightingService(tempDir, () => [syntheticMon], sampler, perf, enabled: true);
+
+            var indicatorLog = new List<bool>();
+            amb.ActiveIndicatorChanged += (active, _) => indicatorLog.Add(active);
+
+            var startSnap = amb.StartCaptureSession(syntheticMon.DeviceName, explicitUserConsent: true);
+            Assert(startSnap.IsCaptureSessionActive && amb.ShouldContinueSamplingTimer && indicatorLog.Last(),
+                "Explicitly started Ambient Lighting session should be active");
+
+            var okSnap = amb.SampleOnce();
+            Assert(okSnap.Status == AmbientLightingStatus.Active && okSnap.DerivedPalette is not null,
+                "Unprotected synthetic frame should derive palette");
+
+            // Protected window appears -> fail-closed: IsCaptureSessionActive becomes false, indicator turns off,
+            // palette clears, resources released, BUT ShouldContinueSamplingTimer remains true so timer can recover!
+            sampler.ReturnProtected = true;
+            var protSnap = amb.SampleOnce();
+            Assert(protSnap.Status == AmbientLightingStatus.ProtectedContentSkipped &&
+                   !protSnap.IsCaptureSessionActive &&
+                   protSnap.DerivedPalette is null &&
+                   amb.ShouldContinueSamplingTimer &&
+                   !indicatorLog.Last(),
+                "Protected window must fail closed, clear palette/indicator, and keep timer eligible for recovery");
+
+            // Protected window closes -> next tick recovers cleanly & re-lights LIVE indicator
+            sampler.ReturnProtected = false;
+            var recSnap = amb.SampleOnce();
+            Assert(recSnap.Status == AmbientLightingStatus.Active &&
+                   recSnap.IsCaptureSessionActive &&
+                   recSnap.DerivedPalette is not null &&
+                   indicatorLog.Last(),
+                "Closing protected window must recover Active sampling cleanly");
+
+            // Gaming suppression MUST stop the sampling timer cleanly (ShouldContinueSamplingTimer == false)
+            perf.SetGamingSuppression(true);
+            Assert(!amb.IsCaptureSessionActive && !amb.ShouldContinueSamplingTimer && !indicatorLog.Last(),
+                "Gaming suppression must halt sampling timer completely");
+            perf.SetGamingSuppression(false);
+            amb.StopCaptureSession("TestEnd");
+            Assert(!amb.ShouldContinueSamplingTimer, "StopCaptureSession must halt sampling timer");
+
+            // 4. Fix #3: WidgetLayoutService.EnsureLayoutExists + DesktopSpacesService switches isolated widget layouts cleanly
+            hub.DesktopSpaces.SetEnabled(true);
+            Assert(hub.WidgetLayout.ActiveLayout.LayoutId == "default", "Initial widget layout should be default");
+            var swWork = hub.DesktopSpaces.SwitchToSpace(
+                "work",
+                applyWidgetLayout: id => hub.WidgetLayout.SwitchLayout(id),
+                ensureWidgetLayout: id => hub.WidgetLayout.EnsureLayoutExists(id));
+            Assert(swWork.Success && swWork.WidgetLayoutApplied && hub.WidgetLayout.ActiveLayout.LayoutId == "space-work",
+                $"Switching to built-in 'work' space must create & activate isolated 'space-work' layout, got '{hub.WidgetLayout.ActiveLayout.LayoutId}'");
+
+            var created = hub.DesktopSpaces.CreateSpace("Studio");
+            var swStudio = hub.DesktopSpaces.SwitchToSpace(
+                created.Id,
+                applyWidgetLayout: id => hub.WidgetLayout.SwitchLayout(id),
+                ensureWidgetLayout: id => hub.WidgetLayout.EnsureLayoutExists(id));
+            Assert(swStudio.Success && hub.WidgetLayout.ActiveLayout.LayoutId == created.WidgetLayoutId,
+                "Switching to newly created space must activate its isolated widget layout");
+
+            var rb = hub.DesktopSpaces.RollbackLastSwitch(
+                applyWidgetLayout: id =>
+                {
+                    hub.WidgetLayout.EnsureLayoutExists(id);
+                    hub.WidgetLayout.SwitchLayout(id);
+                });
+            Assert(rb.Success && hub.WidgetLayout.ActiveLayout.LayoutId == "space-work",
+                "Rollback must restore previous space's isolated widget layout");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

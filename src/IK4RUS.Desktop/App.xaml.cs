@@ -2100,7 +2100,11 @@ public partial class App : System.Windows.Application
         {
             var res = _serviceHub.DesktopSpaces.RollbackLastSwitch(
                 applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
-                applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
+                applyWidgetLayout: layoutId =>
+                {
+                    _serviceHub.WidgetLayout.EnsureLayoutExists(layoutId);
+                    _serviceHub.WidgetLayout.SwitchLayout(layoutId);
+                },
                 undoWindowLayout: () => _serviceHub.DesktopLayoutMemory.UndoLastRestore());
             if (res.Success)
             {
@@ -2153,7 +2157,8 @@ public partial class App : System.Windows.Application
                 restoreWindowLayout: _serviceHub.DesktopLayoutMemory.IsEnabled,
                 applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
                 applyWidgetLayout: layoutId => _serviceHub.WidgetLayout.SwitchLayout(layoutId),
-                applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                applyWindowLayout: layoutId => _serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId),
+                ensureWidgetLayout: layoutId => _serviceHub.WidgetLayout.EnsureLayoutExists(layoutId));
             if (res.Success)
             {
                 _settingsStore.Update(st => st.ActiveDesktopSpaceId = res.ActiveSpaceId);
@@ -2841,7 +2846,7 @@ public partial class App : System.Windows.Application
                                 };
                                 _ambientSampleTimer.Tick += (_, _) =>
                                 {
-                                    if (_serviceHub?.HasCreatedAmbientLighting == true && _serviceHub.AmbientLighting.IsCaptureSessionActive)
+                                    if (_serviceHub?.HasCreatedAmbientLighting == true && _serviceHub.AmbientLighting.ShouldContinueSamplingTimer)
                                         _serviceHub.AmbientLighting.SampleOnce();
                                     else
                                         _ambientSampleTimer?.Stop();
@@ -2853,7 +2858,8 @@ public partial class App : System.Windows.Application
                         }
                         else
                         {
-                            _ambientSampleTimer?.Stop();
+                            if (!amb.ShouldContinueSamplingTimer)
+                                _ambientSampleTimer?.Stop();
                             ThemeManager.Instance.ApplyAmbientLightingPalette(null);
                             if (amb.GetConfig().Scope == AmbientLightingScope.DynamicCore)
                                 _dynamicCoreWindow?.ApplyScopedAlbumPalette(null, AlbumSyncScope.Off);
@@ -2889,10 +2895,15 @@ public partial class App : System.Windows.Application
                 ThemeManager.Instance.ApplyAmbientLightingPalette(null);
                 _dynamicCoreWindow?.UpdateAmbientLightingContext(false);
             }
-            else if (!amb.IsEnabled)
+            else
             {
-                // Sync persisted opt-in enablement ONLY — NEVER auto-start capture without explicit StartCaptureSession consent!
-                amb.SetEnabled(true);
+                if (!amb.IsEnabled)
+                {
+                    // Sync persisted opt-in enablement ONLY — NEVER auto-start capture without explicit StartCaptureSession consent!
+                    amb.SetEnabled(true);
+                }
+                if (_ambientSampleTimer is not null)
+                    _ambientSampleTimer.Interval = amb.SampleInterval;
             }
         }
     }
@@ -2947,7 +2958,8 @@ public partial class App : System.Windows.Application
                     restoreWindowLayout: app._serviceHub.DesktopLayoutMemory.IsEnabled,
                     applyTheme: themeId => ThemeManager.Instance.SelectTheme(themeId, persist: true, transitionMs: 220),
                     applyWidgetLayout: layoutId => app._serviceHub.WidgetLayout.SwitchLayout(layoutId),
-                    applyWindowLayout: layoutId => app._serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId));
+                    applyWindowLayout: layoutId => app._serviceHub.DesktopLayoutMemory.RestoreNamedLayout(layoutId),
+                    ensureWidgetLayout: layoutId => app._serviceHub.WidgetLayout.EnsureLayoutExists(layoutId));
                 if (res.Success)
                 {
                     app._settingsStore.Update(st => st.ActiveDesktopSpaceId = res.ActiveSpaceId);
@@ -3353,6 +3365,7 @@ public partial class App : System.Windows.Application
                         bool prevQuiet = hub.NotificationHub.Config.ManualQuietMode;
                         bool nextQuiet = p.Equals("on", StringComparison.OrdinalIgnoreCase) || p.Equals("true", StringComparison.OrdinalIgnoreCase);
                         hub.NotificationHub.SetManualQuietMode(nextQuiet);
+                        app._settingsStore!.Update(st => st.NotificationHubManualQuietMode = nextQuiet);
                         return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, true, true, prevQuiet.ToString(), $"Quiet -> {nextQuiet}");
 
                     case AutomationActionKind.MediaControl:
@@ -3377,7 +3390,10 @@ public partial class App : System.Windows.Application
                             restoreWindowLayout: hub.DesktopLayoutMemory.IsEnabled,
                             applyTheme: t => ThemeManager.Instance.SelectTheme(t, persist: true, transitionMs: 220),
                             applyWidgetLayout: w => hub.WidgetLayout.SwitchLayout(w),
-                            applyWindowLayout: l => hub.DesktopLayoutMemory.RestoreNamedLayout(l));
+                            applyWindowLayout: l => hub.DesktopLayoutMemory.RestoreNamedLayout(l),
+                            ensureWidgetLayout: w => hub.WidgetLayout.EnsureLayoutExists(w));
+                        if (spRes.Success)
+                            app._settingsStore!.Update(st => st.ActiveDesktopSpaceId = spRes.ActiveSpaceId);
                         return new AutomationStepExecutionOutcome(step.Id, step.Kind, p, spRes.Success, spRes.Success, "rollback-space", spRes.Success ? $"Space -> {spRes.ActiveSpaceId}" : "SpaceFailed");
 
                     case AutomationActionKind.RestoreApprovedLayout:
@@ -3424,6 +3440,7 @@ public partial class App : System.Windows.Application
                         if (bool.TryParse(reversalToken, out bool q))
                         {
                             hub.NotificationHub.SetManualQuietMode(q);
+                            app._settingsStore!.Update(st => st.NotificationHubManualQuietMode = q);
                             return (true, $"Quiet restored: {q}");
                         }
                         return (false, "InvalidToken");
@@ -3439,8 +3456,14 @@ public partial class App : System.Windows.Application
                     case AutomationActionKind.SwitchDesktopSpace:
                         var rb = hub.DesktopSpaces.RollbackLastSwitch(
                             applyTheme: t => ThemeManager.Instance.SelectTheme(t, persist: true, transitionMs: 220),
-                            applyWidgetLayout: w => hub.WidgetLayout.SwitchLayout(w),
+                            applyWidgetLayout: w =>
+                            {
+                                hub.WidgetLayout.EnsureLayoutExists(w);
+                                hub.WidgetLayout.SwitchLayout(w);
+                            },
                             undoWindowLayout: () => hub.DesktopLayoutMemory.UndoLastRestore());
+                        if (rb.Success)
+                            app._settingsStore!.Update(st => st.ActiveDesktopSpaceId = rb.ActiveSpaceId);
                         return (rb.Success, rb.Success ? "Space rolled back" : "RollbackFailed");
                     case AutomationActionKind.RestoreApprovedLayout:
                         var u = hub.DesktopLayoutMemory.UndoLastRestore();

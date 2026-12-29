@@ -27,6 +27,7 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Verify disabling `EnableDesktopSpaces` leaves all existing V2 Desktop Canvas/Theme/Workspace behavior untouched.
 
 ### 3. Workspace Memory (Feature #5)
+- [ ] *Honest partial note:* In `V3.0-DEV.6`, `V3WorkspaceSuiteView` exposes dry-run preview, per-app consent checkboxes, and snapshot management; live `--workspace-restore-prompt` CLI startup handling and live one-click app-launch execution via `Win32SafeWorkspaceLauncher` / `Win32WorkspaceStartupAdapter` are intentionally not wired to real OS startup/process launch yet in dev preview.
 - [ ] Opt-in startup registration test on a real user session (`Win32WorkspaceStartupAdapter`: verify reversible HKCU Run `--workspace-restore-prompt` entry creation & removal; **NEVER executed during dev**).
 - [ ] Explicit post-reboot preview with per-app checkboxes + one-time consent confirmation -> verify real allowlisted app relaunch (`Win32SafeWorkspaceLauncher`), retry matching, and multi-monitor window layout placement without touching unrelated open windows.
 
@@ -86,6 +87,7 @@ This document records all checks that **cannot** be honestly executed in an unat
 - [ ] Close the peeked window, disconnect a monitor, or enter Gaming Mode / fullscreen -> verify the peek overlay hides immediately and unregisters its DWM thumbnail handle cleanly.
 
 ### 13. Universal Preview (Feature #12)
+- [ ] *Honest scope note:* Triggers inside File Explorer windows (`CabinetWClass`/`ExploreWClass`) only — does not intercept `Space` directly on Windows Desktop icons (`Progman`/`WorkerW`).
 - [ ] Select files in live Windows 11 File Explorer and press `Space` to preview local PNG/JPG/TIFF/ICO, multi-page PDF, CSV/TSV, ZIP, JSON/XML/HTML/SVG, WAV/MP3/MP4, and unknown/executable files -> verify Space toggles preview cleanly, audio/video does NOT auto-play, blocked executables disable `Open Default`, and `Close` releases file locks immediately.
 - [ ] Rename a file (`F2`), type inside Explorer's Search box / Address bar, and type inside Notepad/VS Code/Browser -> verify `Space` is **never** consumed or intercepted in any text input or non-Explorer context.
 

@@ -428,6 +428,7 @@ public sealed class AmbientLightingService : IIk4rusService
 
     public bool IsEnabled { get { lock (_gate) return _config.Enabled; } }
     public bool IsCaptureSessionActive { get { lock (_gate) return _sessionRequested && _status == AmbientLightingStatus.Active; } }
+    public bool ShouldContinueSamplingTimer { get { lock (_gate) return _sessionRequested && _status is AmbientLightingStatus.Active or AmbientLightingStatus.ProtectedContentSkipped; } }
     public AmbientLightingStatus CurrentStatus { get { lock (_gate) return _status; } }
     public TimeSpan SampleInterval { get { lock (_gate) return TimeSpan.FromMilliseconds(Math.Round(1000.0 / Math.Clamp(_config.SampleRateHz, 0.5, 4.0))); } }
 
@@ -622,11 +623,13 @@ public sealed class AmbientLightingService : IIk4rusService
     {
         MonitorInfoModel? targetMonitor = null;
         int w, h;
+        bool wasActiveBeforeSample;
         lock (_gate)
         {
             if (!_config.Enabled || !_sessionRequested)
                 return BuildSnapshotLocked();
 
+            wasActiveBeforeSample = _status == AmbientLightingStatus.Active;
             ReevaluatePolicyStateLocked();
             if (_status != AmbientLightingStatus.Active)
                 return BuildSnapshotLocked();
@@ -661,6 +664,9 @@ public sealed class AmbientLightingService : IIk4rusService
 
         AmbientLightingSnapshot snapshot;
         bool shouldEmit = false;
+        bool indicatorChanged = false;
+        bool indicatorNowActive = false;
+        string? indicatorMonLabel = null;
 
         lock (_gate)
         {
@@ -677,6 +683,11 @@ public sealed class AmbientLightingService : IIk4rusService
                 _lastDerivedPalette = null;
                 _lastReason = sample.Reason ?? "ProtectedContentDetected";
                 _sampler.ReleaseResources();
+                if (wasActiveBeforeSample)
+                {
+                    indicatorChanged = true;
+                    indicatorNowActive = false;
+                }
                 snapshot = BuildSnapshotLocked();
                 shouldEmit = true;
             }
@@ -688,6 +699,12 @@ public sealed class AmbientLightingService : IIk4rusService
             else
             {
                 _status = AmbientLightingStatus.Active;
+                if (!wasActiveBeforeSample)
+                {
+                    indicatorChanged = true;
+                    indicatorNowActive = true;
+                    indicatorMonLabel = targetMonitor.ShortDisplayName;
+                }
                 var avg = ComputeAverageColor(sample.BgraPixels, sample.Width, sample.Height);
                 var profile = ColorExtractionService.AnalyzePixelsToProfile(
                     $"ambient:{targetMonitor.DeviceName}",
@@ -729,6 +746,8 @@ public sealed class AmbientLightingService : IIk4rusService
             }
         }
 
+        if (indicatorChanged)
+            ActiveIndicatorChanged?.Invoke(indicatorNowActive, indicatorNowActive ? indicatorMonLabel : null);
         if (shouldEmit)
             SnapshotUpdated?.Invoke(snapshot);
 

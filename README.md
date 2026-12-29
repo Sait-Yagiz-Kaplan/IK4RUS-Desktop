@@ -2,7 +2,7 @@
 
 A native, customizable Windows desktop experience built with C#, .NET 8, WPF and Windows APIs. Runs alongside Explorer instead of replacing the Windows shell.
 
-**Version: V3.0-DEV.5 (development preview — NOT a stable release).**
+**Version: V3.0-DEV.6 (development preview — NOT a stable release).**
 
 ## Features
 
@@ -33,9 +33,9 @@ A native, customizable Windows desktop experience built with C#, .NET 8, WPF and
   - **#15 Performance Overlay:** lightweight opt-in HUD sharing the single `SystemMonitorService` stream, configurable sensors/position/scale/opacity/refresh/history/units, reversible click-through, Gaming Mode policies & honest FPS scope (zero game injection/hooks/drivers)
   - **#16 Quick Wheel:** 4/6/8/12 radial wedges around cursor, nested submenus, app profiles, validated safe actions & visual Studio editor
 
-## Build
+## Build & Runtime
 
-Windows 11 x64 and the .NET 8 SDK with Windows Desktop components are required.
+Windows 11 x64 and the **.NET 8 Desktop Runtime (win-x64)** are required to run the framework-dependent portable build; the **.NET 8 SDK with Windows Desktop components** is required to build from source.
 
 ```powershell
 dotnet build IK4RUS.Desktop.sln -c Release
@@ -48,9 +48,26 @@ To run the automated suite:
 dotnet run --project tests/IK4RUS.Desktop.Tests/IK4RUS.Desktop.Tests.csproj -c Release
 ```
 
-## Development status
+## Controls, Default Hotkeys & How-To
 
-The `V3.0-DEV.5` development preview preserves the `V2.0-DEV.6` baseline (`160 PASS`) and reaches **`191 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 8 UNVERIFIED`**) across all 16 V3.0 modules using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, and `LIVE_TEST_PENDING.md`). Controlled fixtures are **not** proof of live desktop behavior. Normal-session hotkeys, live mouse/cursor hooks, multi-monitor window placement, startup opt-in registration, real hardware VRAM/FPS/media/device integration, notification permission, protected screen capture, actual microphone/system audio, and hardware video encoding require live interactive Windows validation. Do not treat this preview as a stable release.
+- **Command Space:** `Alt+Space` (searchable quick commands: `> quick wheel`, `> smart corners`, `> spotlight`, `> spaces`, `> space rollback`, `> layout undo`, `> workspace memory`, `> gaming`, `> dynamic wallpaper`, `> ambient lighting`, `> ambient stop`, `> window peek`, `> universal preview`, `> smart folders`, `> smart folders undo`, `> automation studio`, `> automation undo`, `> performance overlay`, `> overlay interactive`)
+- **Control Center:** `Ctrl+Alt+Space` · **App Switcher:** `Alt+Shift+Q` · **Window Peek:** `Alt+Shift+K` (opt-in) · **File Shelf:** `Alt+Shift+S` · **Clipboard:** `Alt+V` (opt-in) · **Workspaces:** `Alt+Shift+W` · **Desktop Canvas Edit:** `Alt+Shift+E` · **Universal PiP:** `Alt+Shift+P` · **Screen Capture:** `Alt+Shift+X` · **Instant Replay Save:** `Alt+Shift+F10` (opt-in) · **Notification Hub:** `Alt+Shift+N` · **Universal Preview:** `Space` in File Explorer windows (non-text contexts only)
+- **Opt-In V3 Modules:** Open Settings via Tray / Dynamic Core / Command Space to enable individual modules (`Shortcuts` tab for Quick Wheel / Mouse Gestures / Smart Corners / Spotlight Cursor; `Workspaces` tab for Layout Memory / Desktop Spaces / Workspace Memory / Window Peek; `Appearance` tab for Dynamic Wallpaper / Ambient Lighting; `Shelf` tab for Smart Folders; `Quick Preview` tab for Universal Preview; `Performance` tab for Gaming Mode / Performance Overlay; `Advanced` tab for Automation Studio).
+
+## Development status & honest restrictions
+
+The `V3.0-DEV.6` development preview preserves the `V2.0-DEV.6` baseline (`160 PASS`) and reaches **`192 PASS, 0 FAIL, 2 UNAVAILABLE, 1 UNVERIFIED`** (plus Pure Headless Non-UI **`10 PASS, 0 FAIL, 0 UNAVAILABLE, 8 UNVERIFIED`**) across all 16 V3.0 modules using controlled synthetic/isolated/offscreen fixtures (see `TEST_REPORT.md`, `V3_SCOPE_MATRIX.md`, `LIVE_TEST_PENDING.md`, and `PUBLISH_READINESS_AUDIT.md`). Controlled fixtures are **not** proof of live desktop behavior.
+
+Known honest limitations & partial boundaries in `V3.0-DEV.6`:
+- **All 16 V3.0 modules remain `LIVE_TEST_PENDING`** until verified in an interactive Windows 11 desktop session.
+- **Performance Overlay (#15) Game FPS:** Displays `Unavailable (N/A)` by default because IK4RUS performs zero game injection, hooks, drivers, or admin elevation; WPF UI ticks are never presented as game FPS.
+- **Workspace Memory (#5) Startup & Live Relaunch:** Core engine, single-use consent tokens, dry-run preview, per-app checkboxes, and production `Win32SafeWorkspaceLauncher`/`Win32WorkspaceStartupAdapter` exist, while live `--workspace-restore-prompt` startup handling and one-click live app-launch execution are intentionally not wired into dev UI yet.
+- **Quick Wheel (#16) Submenu Editor:** Runtime nested submenus (with depth guard and right-click back) and the default Media submenu work end-to-end; editing nested submenu child wedges inside the Settings Studio UI is not yet exposed (top-level wedges and profiles are editable in UI).
+- **Universal Preview (#12) Direct Desktop:** Triggers only inside Windows File Explorer windows (`CabinetWClass`/`ExploreWClass`), not directly on desktop shell icons (`Progman`/`WorkerW`).
+- **Ambient Lighting (#13) Hardware DRM:** Fails closed on WDA-protected and unverifiable windows, but Windows GDI/DWM cannot universally detect hardware/HDCP-only video overlays without WDA flags — stop Ambient Lighting manually during hardware-DRM playback.
+- **Dynamic Wallpaper (#2) Desktop Layer:** Non-destructive desktop-layer placement (`DesktopLayerHost`) behind desktop icons requires live Explorer session validation.
+
+Do not treat this development preview as a stable release.
 
 ## Privacy
 

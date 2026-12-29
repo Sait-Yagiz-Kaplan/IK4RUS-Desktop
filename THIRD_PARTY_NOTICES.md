@@ -1,6 +1,6 @@
-# Third-Party Notices & Attributions — IK4RUS Desktop V3.0-DEV.5
+# Third-Party Notices & Attributions — IK4RUS Desktop V3.0-DEV.6
 
-IK4RUS Desktop V3.0-DEV.5 is built natively on **.NET 8 / WPF / Windows 11 APIs** with **zero bundled third-party binaries**, **zero kernel drivers**, **zero DLL injection**, **zero game hooks**, and **zero Electron/browser runtimes**. No additional third-party packages or binaries were introduced in V3.0-DEV.1 through V3.0-DEV.5.
+IK4RUS Desktop V3.0-DEV.6 is built natively on **.NET 8 / WPF / Windows 11 APIs** with **zero bundled third-party binaries**, **zero NuGet package dependencies**, **zero kernel drivers**, **zero DLL injection**, **zero game hooks**, and **zero Electron/browser runtimes**. No additional third-party packages or binaries were introduced in V3.0-DEV.1 through V3.0-DEV.6.
 
 Full per-stage open-source license verification and honest provenance records are maintained in [`OSS_PROVENANCE.md`](OSS_PROVENANCE.md).
 
@@ -27,7 +27,7 @@ Full per-stage open-source license verification and honest provenance records ar
 ---
 
 ## 3. Architectural References & Honest License Compliance
-- **No verbatim upstream third-party source code was copied or linked in Stages 1–5 (`V2.0-DEV.1`–`DEV.6`)**: All V2.0 modules (`Core/Lyrics/*`, `Core/Downloads/*`, `Core/Clipboard/*`, `Core/Shelf/*`, `Core/Audio/AudioFocusService.cs`, `Core/SystemInfo/SystemQuickControlsService.cs`, `Core/Notifications/*`, `Core/Windows/*`, `Core/Dock/*`, `Core/Pip/*`, `Core/Capture/*`, `Core/Recorder/*`, and Shell UI windows) are 100% original native C#/WPF/Win32/DWM/WinRT/Media Foundation implementations.
+- **No verbatim upstream third-party source code was copied or linked in V2.0 (`DEV.1`–`DEV.6`) or V3.0 (`DEV.1`–`DEV.6`)**: All application modules (`Core/*` and `Shell/*`) are 100% original native C#/WPF/Win32/DWM/WinRT/Media Foundation implementations. Listed external projects below were architectural references/inspiration only — never verbatim integrated code.
 - **Evaluated Permissive References** (architectural & license review via authorized web search only; raw source blobs not fetched in offline sandbox):
   - **cairoshell/ManagedShell** (`https://github.com/cairoshell/ManagedShell`, **Apache-2.0 License**)
   - **Microsoft PowerToys** (`https://github.com/microsoft/PowerToys`, **MIT License**, `Copyright (c) Microsoft Corporation`, incl. Advanced Paste & Crop And Lock `ThumbnailCropAndLockWindow.cpp`)
@@ -35,7 +35,7 @@ Full per-stage open-source license verification and honest provenance records ar
   - **Edge-Drop** (`https://github.com/Deepender25/Edge-Drop`, **Apache-2.0 License**, Electron/React/TS stack excluded)
   - **EarTrumpet** (`https://github.com/File-New-Project/EarTrumpet`, **MIT License**), **Twinkle Tray** (`https://github.com/xanderfrangos/twinkle-tray`, **MIT License**, Electron excluded), **ModernFlyouts** (`https://github.com/ModernFlyouts-Community/ModernFlyouts`, **MIT License**), **NAudio** (`https://github.com/naudio/NAudio`, **MIT License**)
   - **ScreenRecorderLib** (`https://github.com/sskodje/ScreenRecorderLib`, **MIT License**), **InstantReplay** (`https://github.com/ghostneverdies/InstantReplay`, **MIT License**), **Windows.UI.Composition-Win32-Samples** (`https://github.com/microsoft/Windows.UI.Composition-Win32-Samples`, **MIT License**), **ScreenToGif** (`https://github.com/NickeManarin/ScreenToGif`, **Ms-PL License**)
-  - **Prior V1.5 MIT references** (documented in `OPEN_SOURCE_RESEARCH.md`): Flow Launcher, EverythingToolbar, WPF UI, FancyWM, YASB, Files Community, Fluent UI System Icons.
+  - **Prior V1.5 MIT architectural references (inspiration only, zero code copied):** Flow Launcher, EverythingToolbar, WPF UI, FancyWM, YASB, Files Community, Fluent UI System Icons.
 - **Zero code or binaries copied** from GPL-2.0 (`Rainmeter`, `ExplorerPatcher`), GPL-3.0 (`CopyQ`, `FluentFlyout`, `Lively Wallpaper`, `GlazeWM`, `AltSnap`, `ShareX`), AGPL-3.0 (`Seelen UI`), MPL-2.0 (`LibreHardwareMonitor`), or PolyForm-derived (`Komorebi`) repositories.
 
 ---
